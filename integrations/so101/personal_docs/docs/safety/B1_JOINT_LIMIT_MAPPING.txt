@@ -1,0 +1,468 @@
+SO101 JOINT LIMIT AND POSITION MAPPING
+STATIC REVIEW ONLY
+
+======================================================================
+FILE: src/lerobot/motors/motors_bus.py
+======================================================================
+ 137:
+ 138: @dataclass
+ 139: class MotorCalibration:
+ 140:     id: int
+ 141:     drive_mode: int
+ 142:     homing_offset: int
+ 143:     range_min: int
+ 144:     range_max: int
+ 145:
+ 146:
+ 147: @dataclass
+ 148: class Motor:
+ 149:     id: int
+ 178:         port="/dev/tty.usbmodem575E0031751",
+ 179:         motors={"my_motor": Motor(1, "sts3215", MotorNormMode.RANGE_M100_100)},
+ 180:     )
+ 181:     bus.connect()
+ 182:
+ 183:     position = bus.read("Present_Position", "my_motor", normalize=False)
+ 184:
+ 185:     # Move a few motor steps as an example
+ 186:     bus.write("Goal_Position", "my_motor", position + 30, normalize=False)
+ 187:
+ 188:     bus.disconnect()
+ 189:     ```
+ 190:     """
+ 191:
+ 192:     default_baudrate: int = 1_000_000
+ 193:     # Milliseconds a status packet is waited for, per attempt: longer than the 16 ms latency
+ 194:     # timer of a USB adapter. Each retry waits again.
+ 195:     default_timeout: int = 50
+ 196:     # Register names are matched without case, as rustypot does.
+ 197:     normalized_data: frozenset[str] = frozenset({"goal_position", "present_position"})
+ 198:
+ 199:     def __init__(
+ 200:         self,
+ 201:         port: str,
+ 202:         motors: dict[str, Motor],
+ 591:             if self._has_register(motor, "Acceleration"):
+ 592:                 self.write("Acceleration", motor, acceleration)
+ 593:
+ 594:             # STS3215: clear Phase bit 4 to keep positions within [0, resolution - 1].
+ 595:             if self.motors[motor].model == "sts3215":
+ 596:                 phase = self.read("Phase", motor, normalize=False)
+ 597:                 if phase & 0x10:
+ 598:                     self.write("Phase", motor, phase & ~0x10)
+ 599:
+ 600:     def set_operating_mode(self, mode: str, motors: NameOrID | Sequence[NameOrID] | None = None) -> None:
+ 601:         """Put the selected motors in an operating mode, given by name.
+ 720:         """Whether the `actual` calibration read from the motor matches the cached one of
+ 721:         `motor`. The homing offset and the drive mode only count on motors with those
+ 722:         registers: a Feetech's drive mode lives in the calibration file alone."""
+ 723:         cached = self.calibration[motor]
+ 724:         return (
+ 725:             (cached.range_min, cached.range_max) == (actual.range_min, actual.range_max)
+ 726:             and (
+ 727:                 cached.homing_offset == actual.homing_offset or not self._has_register(motor, "Homing_Offset")
+ 728:             )
+ 729:             and (cached.drive_mode == actual.drive_mode or not self._has_register(motor, "Drive_Mode"))
+ 730:         )
+ 731:
+ 732:     @property
+ 748:         `Drive_Mode` register (Feetech) reports drive mode 0.
+ 749:
+ 750:         Returns:
+ 751:             `dict[str, MotorCalibration]`: The calibration of each motor, by name.
+ 752:         """
+ 753:         mins = self.sync_read("Min_Position_Limit", normalize=False)
+ 754:         maxes = self.sync_read("Max_Position_Limit", normalize=False)
+ 755:         offsets = self._sync_read_where("Homing_Offset")
+ 756:         drive_modes = self._sync_read_where("Drive_Mode")
+ 757:
+ 758:         return {
+ 759:             motor: MotorCalibration(
+ 760:                 id=m.id,
+ 761:                 drive_mode=int(drive_modes.get(motor, 0)),
+ 762:                 homing_offset=int(offsets.get(motor, 0)),
+ 763:                 range_min=int(mins[motor]),
+ 764:                 range_max=int(maxes[motor]),
+ 765:             )
+ 766:             for motor, m in self.motors.items()
+ 767:         }
+ 768:
+ 769:     def _sync_read_where(self, data_name: str) -> dict[str, Value]:
+ 770:         """`data_name` of the motors that have the register."""
+ 771:         motors = [motor for motor in self.motors if self._has_register(motor, data_name)]
+ 772:         return self.sync_read(data_name, motors, normalize=False) if motors else {}
+ 773:
+ 774:     def write_calibration(self, calibration_dict: dict[str, MotorCalibration], cache: bool = True) -> None:
+ 775:         """Write a calibration to the motors, and by default cache it.
+ 776:
+ 777:         The position limits are written to every motor, and the homing offset to the motors
+ 786:             cache (`bool`, *optional*, defaults to `True`):
+ 787:                 Whether to keep the calibration as the bus' `calibration`, which normalises the
+ 788:                 positions.
+ 789:         """
+ 790:         for motor, calibration in calibration_dict.items():
+ 791:             if self._has_register(motor, "Homing_Offset"):
+ 792:                 self.write("Homing_Offset", motor, calibration.homing_offset)
+ 793:             self.write("Min_Position_Limit", motor, calibration.range_min)
+ 794:             self.write("Max_Position_Limit", motor, calibration.range_max)
+ 795:
+ 796:         if cache:
+ 797:             self.calibration = calibration_dict
+ 798:
+ 799:     def reset_calibration(self, motors: NameOrID | Sequence[NameOrID] | None = None) -> None:
+ 808:         """
+ 809:         motor_names = self._get_motors_list(motors)
+ 810:
+ 811:         for motor in motor_names:
+ 812:             max_res = self.resolution(self._get_motor_model(motor)) - 1
+ 813:             if self._has_register(motor, "Homing_Offset"):
+ 814:                 self.write("Homing_Offset", motor, 0, normalize=False)
+ 815:             self.write("Min_Position_Limit", motor, 0, normalize=False)
+ 816:             self.write("Max_Position_Limit", motor, max_res, normalize=False)
+ 817:
+ 818:         self.calibration = {}
+ 819:
+ 820:     def set_half_turn_homings(self, motors: NameOrID | Sequence[NameOrID] | None = None) -> dict[str, int]:
+ 821:         """Make the present position of each selected motor a half turn.
+ 836:         """
+ 837:         motor_names = self._get_motors_list(motors)
+ 838:         signs = {
+ 839:             motor: sign
+ 840:             for motor in motor_names
+ 841:             if (sign := self._definition(motor).homing_offset_sign) is not None
+ 842:         }
+ 843:         if without := [motor for motor in motor_names if motor not in signs]:
+ 844:             raise ValueError(f"Motors {without} have no homing offset.")
+ 845:
+ 846:         self.reset_calibration(motor_names)
+ 847:         positions = self.sync_read("Present_Position", motor_names, normalize=False)
+ 848:         homing_offsets = self._get_half_turn_homings(positions, signs)
+ 849:         for motor, offset in homing_offsets.items():
+ 850:             self.write("Homing_Offset", motor, offset)
+ 851:
+ 852:         return homing_offsets
+ 853:
+ 854:     def _get_half_turn_homings(
+ 855:         self, positions: Mapping[str, Value], signs: Mapping[str, int]
+ 856:     ) -> dict[str, int]:
+ 857:         """The homing offsets that bring each position to a half turn. The offset adds to the
+ 862:         while the half turn of position 4095 needs 2048. That one offset is clamped, which leaves
+ 863:         the motor one step off the exact half turn instead of failing the write."""
+ 864:         half_turn_homings = {}
+ 865:         for motor, position in positions.items():
+ 866:             offset = signs[motor] * ((self.resolution(self.motors[motor].model) - 1) // 2 - int(position))
+ 867:             register = self._definition(motor).register("homing_offset")
+ 868:             if register is None:
+ 869:                 raise ValueError(f"Motor {motor!r} does not support homing offsets")
+ 870:             if (sign_bit := register.sign_bit) is not None:
+ 871:                 max_magnitude = (1 << sign_bit) - 1
+ 872:                 offset = max(-max_magnitude, min(max_magnitude, offset))
+ 894:         Raises:
+ 895:             ValueError: If a motor did not move: its lowest and highest positions are equal.
+ 896:         """
+ 897:         motor_names = self._get_motors_list(motors)
+ 898:
+ 899:         start_positions = self.sync_read("Present_Position", motor_names, normalize=False, num_retry=5)
+ 900:         mins = start_positions.copy()
+ 901:         maxes = start_positions.copy()
+ 902:
+ 903:         user_pressed_enter = False
+ 904:         while not user_pressed_enter:
+ 905:             positions = self.sync_read("Present_Position", motor_names, normalize=False, num_retry=5)
+ 906:             mins = {motor: min(positions[motor], min_) for motor, min_ in mins.items()}
+ 907:             maxes = {motor: max(positions[motor], max_) for motor, max_ in maxes.items()}
+ 908:
+ 909:             if display_values:
+ 910:                 print("\n-------------------------------------------")
+ 982:         for motor, drive_mode in drive_modes.items():
+ 983:             if self._has_register(motor, "Drive_Mode"):
+ 984:                 self.write("Drive_Mode", motor, drive_mode)
+ 985:
+ 986:         input("Move the joints to the middle of their range of motion and press ENTER....")
+ 987:         homing_offsets = self.set_half_turn_homings(motor_names)
+ 988:
+ 989:         recorded = [motor for motor in motor_names if motor not in full_turn_motors]
+ 990:         print(
+ 991:             f"Move {recorded} sequentially through their entire ranges of motion.\n"
+ 992:             "Recording positions. Press ENTER to stop..."
+ 993:         )
+ 994:         range_mins, range_maxes = self.record_ranges_of_motion(recorded)
+ 995:         for motor in full_turn_motors:
+ 996:             range_mins[motor] = 0
+ 997:             range_maxes[motor] = self.resolution(self.motors[motor].model) - 1
+ 998:
+ 999:         return {
+1000:             motor: MotorCalibration(
+1001:                 id=self.motors[motor].id,
+1002:                 drive_mode=drive_modes[motor],
+1003:                 homing_offset=int(homing_offsets[motor]),
+1004:                 range_min=int(range_mins[motor]),
+1005:                 range_max=int(range_maxes[motor]),
+1006:             )
+1007:             for motor in motor_names
+1008:         }
+1009:
+1010:     def _normalize(self, ids_values: dict[int, int]) -> dict[int, float]:
+1011:         if not self.calibration:
+1012:             raise RuntimeError(f"{self} has no calibration registered.")
+1013:
+1014:         normalized_values = {}
+1015:         for id_, val in ids_values.items():
+1016:             motor = self._id_to_name(id_)
+1017:             min_ = self.calibration[motor].range_min
+1018:             max_ = self.calibration[motor].range_max
+1019:             drive_mode = self._inverts_in_software(motor) and self.calibration[motor].drive_mode
+1020:             if max_ == min_:
+1021:                 raise ValueError(f"Invalid calibration for motor '{motor}': min and max are equal.")
+1022:
+1023:             bounded_val = min(max_, max(min_, val))
+1024:             if self.motors[motor].norm_mode is MotorNormMode.RANGE_M100_100:
+1025:                 norm = (((bounded_val - min_) / (max_ - min_)) * 200) - 100
+1026:                 normalized_values[id_] = -norm if drive_mode else norm
+1027:             elif self.motors[motor].norm_mode is MotorNormMode.RANGE_0_100:
+1028:                 norm = ((bounded_val - min_) / (max_ - min_)) * 100
+1029:                 normalized_values[id_] = 100 - norm if drive_mode else norm
+1030:             elif self.motors[motor].norm_mode is MotorNormMode.DEGREES:
+1031:                 mid = (min_ + max_) / 2
+1032:                 max_res = self.resolution(self._id_to_model(id_)) - 1
+1033:                 normalized_values[id_] = (val - mid) * 360 / max_res
+1034:             else:
+1035:                 raise NotImplementedError
+1036:
+1037:         return normalized_values
+1038:
+1039:     def _unnormalize(self, ids_values: dict[int, float]) -> dict[int, int]:
+1040:         if not self.calibration:
+1041:             raise RuntimeError(f"{self} has no calibration registered.")
+1042:
+1043:         unnormalized_values = {}
+1044:         for id_, val in ids_values.items():
+1045:             motor = self._id_to_name(id_)
+1046:             min_ = self.calibration[motor].range_min
+1047:             max_ = self.calibration[motor].range_max
+1048:             drive_mode = self._inverts_in_software(motor) and self.calibration[motor].drive_mode
+1049:             if max_ == min_:
+1050:                 raise ValueError(f"Invalid calibration for motor '{motor}': min and max are equal.")
+1051:
+1052:             if self.motors[motor].norm_mode is MotorNormMode.RANGE_M100_100:
+1053:                 val = -val if drive_mode else val
+1054:                 bounded_val = min(100.0, max(-100.0, val))
+1055:                 unnormalized_values[id_] = int(((bounded_val + 100) / 200) * (max_ - min_) + min_)
+1056:             elif self.motors[motor].norm_mode is MotorNormMode.RANGE_0_100:
+1057:                 val = 100 - val if drive_mode else val
+1058:                 bounded_val = min(100.0, max(0.0, val))
+1059:                 unnormalized_values[id_] = int((bounded_val / 100) * (max_ - min_) + min_)
+1060:             elif self.motors[motor].norm_mode is MotorNormMode.DEGREES:
+1061:                 mid = (min_ + max_) / 2
+1062:                 max_res = self.resolution(self._id_to_model(id_)) - 1
+1063:                 unnormalized_values[id_] = int((val * max_res / 360) + mid)
+1064:             else:
+1065:                 raise NotImplementedError
+1066:
+1067:         return unnormalized_values
+1068:
+1069:     @check_if_not_connected
+1070:     def ping(self, motor: NameOrID, num_retry: int = 0) -> int | None:
+1071:         """The model number a motor answers with.
+1072:
+1091:     def read(
+1092:         self,
+1093:         data_name: str,
+1094:         motor: str,
+1095:         *,
+1096:         normalize: bool = True,
+1097:         num_retry: int = 0,
+1098:     ) -> Value:
+1099:         """Read a register of one motor.
+1100:
+1101:         Args:
+1102:             data_name (`str`):
+1103:                 Register name, e.g. `"Present_Position"`; the case does not matter.
+1104:             motor (`str`):
+1105:                 Motor name.
+1106:             normalize (`bool`, *optional*, defaults to `True`):
+1107:                 Whether to scale a position to the range its calibration and norm mode define.
+1108:             num_retry (`int`, *optional*, defaults to `0`):
+1109:                 Additional attempts after a communication failure.
+1110:
+1111:         Returns:
+1118:         """
+1119:
+1120:         id_ = self.motors[motor].id
+1121:         value = self._read(data_name, id_, num_retry)
+1122:
+1123:         if normalize and data_name.lower() in self.normalized_data:
+1124:             return self._normalize({id_: value})[id_]
+1125:
+1126:         return value
+1127:
+1128:     def _read(self, data_name: str, motor_id: int, num_retry: int) -> int:
+1129:         """Read one register of a motor by id: `read` takes a name, `ping` any id."""
+1143:
+1144:         return value
+1145:
+1146:     @check_if_not_connected
+1147:     def write(
+1148:         self, data_name: str, motor: str, value: Value, *, normalize: bool = True, num_retry: int = 0
+1149:     ) -> None:
+1150:         """Write a register of one motor, and wait for its answer.
+1151:
+1152:         Unlike [`~SerialMotorsBus.sync_write`], the motor acknowledges the write, so a failure is
+1153:         reported: slower, but suited to configuring motors.
+1154:
+1155:         Args:
+1156:             data_name (`str`):
+1157:                 Register name, e.g. `"Goal_Position"`; the case does not matter.
+1158:             motor (`str`):
+1159:                 Motor name.
+1160:             value (`int | float`):
+1161:                 Value to write, normalised or raw as `normalize` says.
+1162:             normalize (`bool`, *optional*, defaults to `True`):
+1163:                 Whether a position is given in the range its calibration and norm mode define.
+1164:             num_retry (`int`, *optional*, defaults to `0`):
+1165:                 Additional attempts after a communication failure.
+1166:
+1167:         Raises:
+1170:                 overload, does not raise.
+1171:         """
+1172:
+1173:         id_ = self.motors[motor].id
+1174:         int_value = int(value)
+1175:         if normalize and data_name.lower() in self.normalized_data:
+1176:             int_value = self._unnormalize({id_: value})[id_]
+1177:
+1178:         try:
+1179:             status = self._connected_bus.write_register_with_error(
+1180:                 id_, data_name.lower(), int_value, retries=num_retry
+1181:             )
+1194:     def sync_read(
+1195:         self,
+1196:         data_name: str,
+1197:         motors: NameOrID | Sequence[NameOrID] | None = None,
+1198:         *,
+1199:         normalize: bool = True,
+1200:         num_retry: int = 0,
+1201:     ) -> dict[str, Value]:
+1202:         """Read a register of several motors.
+1203:
+1204:         rustypot sends one Sync Read per group of motors sharing a protocol and the register's
+1205:         address and size, and reads the motors of a servo without Sync Read, as the Feetech SCS,
+1206:         one after the other. The values are therefore not one simultaneous snapshot.
+1207:
+1208:         Args:
+1209:             data_name (`str`):
+1210:                 Register name, e.g. `"Present_Position"`; the case does not matter.
+1211:             motors (`str | int | Sequence[str | int]`, *optional*):
+1212:                 Motors to read, by name or id. `None` reads every motor.
+1213:             normalize (`bool`, *optional*, defaults to `True`):
+1214:                 Whether to scale positions to the range their calibration and norm mode define.
+1215:             num_retry (`int`, *optional*, defaults to `0`):
+1216:                 Additional attempts after a communication failure. A retry sends every group
+1217:                 again, those that had succeeded included; an unknown motor or register is never
+1218:                 retried.
+1243:             if self._definitions[id_].refuses(status)
+1244:         ]:
+1245:             raise RuntimeError(f"Failed to sync read '{data_name}': {', '.join(errors)}.")
+1246:         ids_values = {id_: value for id_, (value, _) in zip(ids, read, strict=True)}
+1247:
+1248:         if normalize and data_name.lower() in self.normalized_data:
+1249:             return {self._id_to_name(id_): value for id_, value in self._normalize(ids_values).items()}
+1250:
+1251:         return {self._id_to_name(id_): value for id_, value in ids_values.items()}
+1252:
+1253:     @check_if_not_connected
+1254:     def sync_write(
+1255:         self,
+1256:         data_name: str,
+1257:         values: Value | dict[str, Value],
+1258:         *,
+1259:         normalize: bool = True,
+1260:         num_retry: int = 0,
+1261:     ) -> None:
+1262:         """Write a register of several motors, without waiting for an answer.
+1263:
+1264:         Unlike [`~SerialMotorsBus.write`], no motor answers a sync write: faster, suited to
+1265:         control loops, but a lost packet goes unnoticed. rustypot sends one Sync Write per group
+1266:         of motors sharing a protocol and the register's address and size.
+1267:
+1268:         Args:
+1269:             data_name (`str`):
+1270:                 Register name, e.g. `"Goal_Position"`; the case does not matter.
+1271:             values (`int | float | dict[str, int | float]`):
+1272:                 One value for every motor, or a value per motor name.
+1273:             normalize (`bool`, *optional*, defaults to `True`):
+1274:                 Whether positions are given in the range their calibration and norm mode define.
+1275:             num_retry (`int`, *optional*, defaults to `0`):
+1276:                 Additional attempts after a failure of the port. A retry sends every group again.
+1277:
+1278:         Raises:
+1279:             ConnectionError: If the port fails.
+1280:         """
+1281:
+1282:         raw_ids_values = self._get_ids_values_dict(values)
+1283:         int_ids_values = {id_: int(val) for id_, val in raw_ids_values.items()}
+1284:         if normalize and data_name.lower() in self.normalized_data:
+1285:             int_ids_values = self._unnormalize(raw_ids_values)
+1286:
+1287:         try:
+1288:             self._connected_bus.sync_write_register(
+1289:                 list(int_ids_values), data_name.lower(), list(int_ids_values.values()), retries=num_retry
+1290:             )
+
+======================================================================
+FILE: src/lerobot/motors/feetech/feetech.py
+======================================================================
+
+======================================================================
+FILE: src/lerobot/robots/so_follower/so_follower.py
+======================================================================
+  22: from lerobot.lerobot_types import RobotAction, RobotObservation
+  23: from lerobot.motors import Motor, MotorNormMode, SerialMotorsBus
+  24: from lerobot.utils.decorators import check_if_already_connected, check_if_not_connected
+  25:
+  26: from ..robot import Robot
+  27: from ..utils import ensure_safe_goal_position
+  28: from .config_so_follower import SOFollowerRobotConfig
+  29:
+  30: logger = logging.getLogger(__name__)
+  31:
+  32: _HOMING_POSITION_DIAGRAM = r"""
+ 161:
+ 162:     @check_if_not_connected
+ 163:     def get_observation(self) -> RobotObservation:
+ 164:         # Read arm position
+ 165:         start = time.perf_counter()
+ 166:         obs_dict = self.bus.sync_read("Present_Position", num_retry=self.config.num_read_retries)
+ 167:         obs_dict = {f"{motor}.pos": val for motor, val in obs_dict.items()}
+ 168:         dt_ms = (time.perf_counter() - start) * 1e3
+ 169:         logger.debug(f"{self} read state: {dt_ms:.1f}ms")
+ 170:
+ 171:         # Capture images from cameras
+ 187:     @check_if_not_connected
+ 188:     def send_action(self, action: RobotAction) -> RobotAction:
+ 189:         """Command arm to move to a target joint configuration.
+ 190:
+ 191:         The relative action magnitude may be clipped depending on the configuration parameter
+ 192:         `max_relative_target`. In this case, the action sent differs from original action.
+ 193:         Thus, this function always returns the action actually sent.
+ 194:
+ 195:         Raises:
+ 196:             RobotDeviceNotConnectedError: if robot is not connected.
+ 197:
+ 201:
+ 202:         goal_pos = {key.removesuffix(".pos"): val for key, val in action.items() if key.endswith(".pos")}
+ 203:
+ 204:         # Cap goal position when too far away from present position.
+ 205:         # /!\ Slower fps expected due to reading from the follower.
+ 206:         if self.config.max_relative_target is not None:
+ 207:             present_pos = self.bus.sync_read("Present_Position", num_retry=self.config.num_read_retries)
+ 208:             goal_present_pos = {key: (g_pos, present_pos[key]) for key, g_pos in goal_pos.items()}
+ 209:             goal_pos = ensure_safe_goal_position(goal_present_pos, self.config.max_relative_target)
+ 210:
+ 211:         # Send goal position to the arm
+ 212:         self.bus.sync_write("Goal_Position", goal_pos)
+ 213:         return {f"{motor}.pos": val for motor, val in goal_pos.items()}
+ 214:
+ 215:     @check_if_not_connected
+ 216:     def disconnect(self):
+ 217:         self.bus.disconnect(self.config.disable_torque_on_disconnect)

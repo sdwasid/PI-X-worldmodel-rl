@@ -1,0 +1,132 @@
+{
+  "success_episode": "outputs/rl_shadow/PPO_BATCH_B375_SCALE050_T1_20261009_181257",
+  "failure_episode": "outputs/rl_shadow/PPO_BATCH_B375_SCALE050_T2_20261009_182638",
+  "failure_reason": "GRIPPER_COLLISION_TIPPED_TISSUE",
+  "batch_steps": 70,
+  "gamma": 0.99,
+  "gae_lambda": 0.95,
+  "learning_rate": 2e-06,
+  "epochs_requested": 8,
+  "clip_range": 0.1,
+  "vf_coef": 0.25,
+  "max_grad_norm": 0.5,
+  "before": {
+    "surrogate": -1.7029898602416438e-09,
+    "approx_kl": 0.0,
+    "clip_fraction": 0.0,
+    "value_mse": 0.2440803050994873,
+    "success_logprob_delta": 0.0,
+    "failure_logprob_delta": 0.0
+  },
+  "after": {
+    "surrogate": 0.0015251346630975604,
+    "approx_kl": 0.0017968893516808748,
+    "clip_fraction": 0.0,
+    "value_mse": 0.24395768344402313,
+    "success_logprob_delta": -0.0008284262148663402,
+    "failure_logprob_delta": -0.0027653523720800877
+  },
+  "epoch_metrics": [
+    {
+      "surrogate": 0.00019017713202629238,
+      "approx_kl": 0.00022051505220588297,
+      "clip_fraction": 0.0,
+      "value_mse": 0.24406495690345764,
+      "success_logprob_delta": -9.995528671424836e-05,
+      "failure_logprob_delta": -0.00034107480314560235,
+      "epoch": 1,
+      "policy_loss": 1.7029898602416438e-09,
+      "value_loss": 0.12204015254974365,
+      "grad_norm_before_clip": 6.7571587562561035
+    },
+    {
+      "surrogate": 0.00038026910624466836,
+      "approx_kl": 0.00044181005796417594,
+      "clip_fraction": 0.0,
+      "value_mse": 0.24404962360858917,
+      "success_logprob_delta": -0.00020074844360351562,
+      "failure_logprob_delta": -0.0006828716723248363,
+      "epoch": 2,
+      "policy_loss": -0.00019017713202629238,
+      "value_loss": 0.12203247845172882,
+      "grad_norm_before_clip": 6.758310794830322
+    },
+    {
+      "surrogate": 0.0005706897936761379,
+      "approx_kl": 0.0006645270623266697,
+      "clip_fraction": 0.0,
+      "value_mse": 0.2440343052148819,
+      "success_logprob_delta": -0.0003026076592504978,
+      "failure_logprob_delta": -0.0010264464654028416,
+      "epoch": 3,
+      "policy_loss": -0.00038026910624466836,
+      "value_loss": 0.12202481180429459,
+      "grad_norm_before_clip": 6.759974479675293
+    },
+    {
+      "surrogate": 0.0007612330373376608,
+      "approx_kl": 0.0008885877323336899,
+      "clip_fraction": 0.0,
+      "value_mse": 0.24401895701885223,
+      "success_logprob_delta": -0.0004056521866004914,
+      "failure_logprob_delta": -0.0013715233653783798,
+      "epoch": 4,
+      "policy_loss": -0.0005706897936761379,
+      "value_loss": 0.12201715260744095,
+      "grad_norm_before_clip": 6.761882305145264
+    },
+    {
+      "surrogate": 0.0009518946753814816,
+      "approx_kl": 0.0011137519031763077,
+      "clip_fraction": 0.0,
+      "value_mse": 0.24400365352630615,
+      "success_logprob_delta": -0.0005097354878671467,
+      "failure_logprob_delta": -0.0017177683766931295,
+      "epoch": 5,
+      "policy_loss": -0.0007612330373376608,
+      "value_loss": 0.12200947850942612,
+      "grad_norm_before_clip": 6.763954162597656
+    },
+    {
+      "surrogate": 0.001142794732004404,
+      "approx_kl": 0.0013402700424194336,
+      "clip_fraction": 0.0,
+      "value_mse": 0.24398833513259888,
+      "success_logprob_delta": -0.0006149223772808909,
+      "failure_logprob_delta": -0.0020656175911426544,
+      "epoch": 6,
+      "policy_loss": -0.0009518946753814816,
+      "value_loss": 0.12200182676315308,
+      "grad_norm_before_clip": 6.766159534454346
+    },
+    {
+      "surrogate": 0.00133387534879148,
+      "approx_kl": 0.001567942788824439,
+      "clip_fraction": 0.0,
+      "value_mse": 0.2439730018377304,
+      "success_logprob_delta": -0.0007211480988189578,
+      "failure_logprob_delta": -0.0024147373624145985,
+      "epoch": 7,
+      "policy_loss": -0.001142794732004404,
+      "value_loss": 0.12199416756629944,
+      "grad_norm_before_clip": 6.768479347229004
+    },
+    {
+      "surrogate": 0.0015251346630975604,
+      "approx_kl": 0.0017968893516808748,
+      "clip_fraction": 0.0,
+      "value_mse": 0.24395768344402313,
+      "success_logprob_delta": -0.0008284262148663402,
+      "failure_logprob_delta": -0.0027653523720800877,
+      "epoch": 8,
+      "policy_loss": -0.00133387534879148,
+      "value_loss": 0.1219865009188652,
+      "grad_norm_before_clip": 6.770908832550049
+    }
+  ],
+  "onpolicy_logprob_max_diff": 0.0,
+  "onpolicy_value_max_diff": 0.0,
+  "std_max_diff": 0.0,
+  "original_model_untouched": true,
+  "passed": true
+}

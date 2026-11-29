@@ -1,0 +1,298 @@
+SO-ARM101 B1 CONTROL FLOW AUDIT
+READ ONLY - NO HARDWARE ACCESS
+
+======================================================================
+FILE: $HOME/Downloads/lerobot061-src/src/lerobot/rollout/hardware_gate.py
+======================================================================
+   1: """Default-deny authorization gate for SO-ARM101 action dispatch."""
+   2:
+   3: from os import environ
+   4:
+   5:
+   6: def send_action_checked_with_approval(robot_wrapper, action):
+   7:     """Reject dispatch unless explicit hardware approval is enabled."""
+   8:     if environ.get("SO101_HARDWARE_APPROVED") != "1":
+   9:         raise RuntimeError(
+  10:             "SO101 safety gate: hardware dispatch disabled"
+  11:         )
+  12:
+  13:     dispatch = getattr(robot_wrapper, "send_action_checked", None)
+  14:
+  15:     # The real SOFollower exposes send_action(), not
+  16:     # send_action_checked(). Approval must be checked before either path.
+  17:     if not callable(dispatch):
+  18:         dispatch = getattr(robot_wrapper, "send_action", None)
+  19:
+  20:     if not callable(dispatch):
+  21:         raise RuntimeError(
+  22:             "SO101 safety gate: action dispatch unavailable"
+  23:         )
+  24:
+  25:     return dispatch(action)
+
+======================================================================
+FILE: $HOME/Downloads/lerobot061-src/src/lerobot/rollout/robot_wrapper.py
+======================================================================
+  68:     def _validate_joint_limits_locked(self, action):
+  69:         """Validate SO101 follower joint targets under the existing lock."""
+  70:         from dataclasses import asdict, is_dataclass
+  71:
+  72:         from lerobot.rollout.joint_limit_guard import JointLimitGuard
+  73:
+  74:         robot = self._robot
+  75:
+  76:         if getattr(robot, "robot_type", None) not in {"so100_follower", "so101_follower"}:
+  77:             return
+  78:
+  79:         config = getattr(robot, "config", None)
+  80:
+  81:         if config is None or getattr(config, "use_degrees", None) is not True:
+  82:             raise RuntimeError(
+  83:                 "SO101 joint guard requires degree mode"
+  84:             )
+  85:
+  86:         calibration = getattr(robot, "calibration", None)
+  87:
+  88:         if not isinstance(calibration, dict):
+  89:             raise RuntimeError(
+  90:                 "SO101 calibration unavailable"
+  91:             )
+  92:
+  93:         calibration_dict = {}
+  94:
+  95:         for joint in (
+  96:             "shoulder_pan",
+  97:             "shoulder_lift",
+  98:             "elbow_flex",
+  99:             "wrist_flex",
+ 100:             "wrist_roll",
+ 101:         ):
+ 102:             if joint not in calibration:
+ 103:                 raise RuntimeError(
+ 104:                     f"Missing SO101 calibration: {joint}"
+ 105:                 )
+ 106:
+ 107:             item = calibration[joint]
+ 108:
+ 109:             if is_dataclass(item) and not isinstance(item, type):
+ 110:                 calibration_dict[joint] = asdict(item)
+ 111:             elif isinstance(item, dict):
+ 112:                 calibration_dict[joint] = item.copy()
+ 113:             else:
+ 114:                 raise RuntimeError(
+ 115:                     f"Invalid calibration object: {joint}"
+ 116:                 )
+ 117:
+ 118:         guard = JointLimitGuard(calibration_dict)
+ 119:
+ 120:         guard.validate(action)
+ 122:     def send_action(self, action: dict[str, Any] | Any) -> Any:
+ 123:         with self._lock:
+ 124:             try:
+ 125:                 applied_action = self._robot.send_action(action)
+ 126:                 if self._position_hold_enabled:
+ 127:                     self._last_applied_action = self._validated_positions(applied_action)
+ 128:                 return applied_action
+ 129:             except Exception as exc:
+ 130:                 self._record_hardware_failure("send_action", exc)
+ 131:                 raise
+ 133:     def _record_hardware_failure(self, operation: str, error: Exception) -> None:
+ 134:         # Caller owns the I/O lock. Failed commands prohibit further shutdown movement.
+ 135:         if self._hardware_failure is None:
+ 136:             self._hardware_failure = f"{operation}: {type(error).__name__}: {error}"
+ 139:     def hardware_failure(self) -> str | None:
+ 140:         """First command/hold failure; never cleared by inference reset."""
+ 141:         with self._lock:
+ 142:             return self._hardware_failure
+ 152:     def configure_position_hold(self) -> None:
+ 153:         """Enable the explicit, robot-supported position hold; reject mixed control modes."""
+ 154:         if (
+ 155:             not self._robot.supports_position_hold
+ 156:             or not self.action_features
+ 157:             or any(not key.endswith(".pos") for key in self.action_features)
+ 158:         ):
+ 159:             raise ValueError(f"{self.robot_type} has no supported local position-hold contract")
+ 160:         self._position_hold_enabled = True
+ 163:     def supports_hold(self) -> bool:
+ 164:         return self._position_hold_enabled
+ 167:     def supports_position_hold(self) -> bool:
+ 168:         """Whether this robot declares position-target retention support."""
+ 169:         return self._robot.supports_position_hold
+ 171:     def hold(self) -> None:
+ 172:         """Refresh the last applied position targets without camera reads or inference.
+ 173:
+ 174:         Driver-returned targets include interpolation and safety clipping. Before
+ 175:         any command, use the last finite measured pose. The robot may still settle
+ 176:         toward these targets; this is not an instantaneous physical stop.
+ 177:         """
+ 178:         from os import environ
+ 179:         with self._lock:
+ 180:             if getattr(self._robot, "robot_type", None) in {"so100_follower", "so101_follower"} and environ.get("SO101_HARDWARE_APPROVED") != "1":
+ 181:                 raise RuntimeError("SO101 safety gate: hardware dispatch disabled")
+ 182:             if self._hardware_failure is not None:
+ 183:                 raise RuntimeError(f"Hardware failure latched: {self._hardware_failure}")
+ 184:             if not self._position_hold_enabled:
+ 185:                 raise RuntimeError("Local hold was not configured for this robot")
+ 186:             try:
+ 187:                 target = self._last_applied_action
+ 188:                 if target is None:
+ 189:                     target = self._validated_positions(self._observed_positions)
+ 190:                 self._validate_joint_limits_locked(target)
+ 191:                 applied_action = self._robot.send_action(target.copy())
+ 192:                 self._last_applied_action = self._validated_positions(applied_action)
+ 193:             except Exception as exc:
+ 194:                 self._record_hardware_failure("hold", exc)
+ 195:                 raise
+ 197:     def send_action_checked(self, action):
+ 198:         """Optional SO-ARM101 gripper feedback guard.
+ 199:
+ 200:         This method is not enabled by ordinary send_action().
+ 201:         """
+ 202:         from lerobot.rollout.gripper_safety import (
+ 203:             GripperStatus,
+ 204:             GripperSafetyGuard,
+ 205:             GripperSafetyError,
+ 206:         )
+ 207:
+ 208:         with self._lock:
+ 209:             robot = self._robot
+ 210:
+ 211:             if getattr(robot, "robot_type", None) not in {"so100_follower", "so101_follower"}:
+ 212:                 raise RuntimeError(
+ 213:                     "Checked dispatch supports SO101 follower only"
+ 214:                 )
+ 215:
+ 216:             if not hasattr(robot, "bus"):
+ 217:                 raise RuntimeError("Robot motor bus unavailable")
+ 218:
+ 219:             if not hasattr(self, "_gripper_safety_guard"):
+ 220:                 self._gripper_safety_guard = GripperSafetyGuard()
+ 221:
+ 222:             guard = self._gripper_safety_guard
+ 223:
+ 224:             if self._hardware_failure is not None:
+ 225:                 raise RuntimeError(f"Hardware failure latched: {self._hardware_failure}")
+ 226:             if guard.fault_latched:
+ 227:                 raise GripperSafetyError("GRIPPER LOCKED")
+ 228:
+ 229:             try:
+ 230:                 status = GripperStatus(
+ 231:                     load=robot.bus.read(
+ 232:                         "Present_Load", "gripper", normalize=False
+ 233:                     ),
+ 234:                     current=robot.bus.read(
+ 235:                         "Present_Current", "gripper", normalize=False
+ 236:                     ),
+ 237:                     temperature=robot.bus.read(
+ 238:                         "Present_Temperature", "gripper", normalize=False
+ 239:                     ),
+ 240:                     voltage=robot.bus.read(
+ 241:                         "Present_Voltage", "gripper", normalize=False
+ 242:                     ),
+ 243:                 )
+ 244:             except Exception as exc:
+ 245:                 guard._fault(
+ 246:                     f"Gripper feedback read failure: {exc!r}"
+ 247:                 )
+ 248:
+ 249:             guard.check(status)
+ 250:
+ 251:             # Reject invalid joint targets before attempting dispatch.
+ 252:             # JointLimitError does not represent a gripper hardware fault.
+ 253:             self._validate_joint_limits_locked(action)
+ 254:
+ 255:             try:
+ 256:                 applied_action = robot.send_action(action)
+ 257:                 if self._position_hold_enabled:
+ 258:                     self._last_applied_action = self._validated_positions(applied_action)
+ 259:                 return applied_action
+ 260:             except Exception as exc:
+ 261:                 guard._fault(
+ 262:                     f"Robot action dispatch failure: {exc!r}"
+ 263:                 )
+ 289:     def is_connected(self) -> bool:
+ 290:         return self._robot.is_connected
+
+======================================================================
+FILE: $HOME/Downloads/lerobot061-src/src/lerobot/rollout/strategies/core.py
+======================================================================
+ 161:     def hold_control_state(self, hw: HardwareContext) -> None:
+ 162:         """Apply a segment-end hold on the control thread after background dispatch is revoked."""
+ 163:         if self._interpolator is not None:
+ 164:             self._interpolator.reset()
+ 165:         self._cached_obs_processed = None
+ 166:         if hw.robot_wrapper.supports_hold and hw.robot_wrapper.hardware_failure is None:
+ 167:             hw.robot_wrapper.hold()
+ 168:             self._require_engine().acknowledge_hold()
+ 511:     def hold() -> None:
+ 512:         if wrapper.supports_hold:
+ 513:             wrapper.hold()
+
+======================================================================
+FILE: $HOME/Downloads/lerobot061-src/src/lerobot/robots/so_follower/so_follower.py
+======================================================================
+ 107:     def is_connected(self) -> bool:
+ 108:         return self.bus.is_connected and all(cam.is_connected for cam in self.cameras.values())
+ 111:     def connect(self, calibrate: bool = True) -> None:
+ 112:         """
+ 113:         We assume that at connection time, arm is in a rest position,
+ 114:         and torque can be safely disabled to run calibration.
+ 115:         """
+ 116:
+ 117:         self.bus.connect()
+ 118:         if not self.is_calibrated and calibrate:
+ 119:             logger.info(
+ 120:                 "Mismatch between calibration values in the motor and the calibration file or no calibration file found"
+ 121:             )
+ 122:             self.calibrate()
+ 123:
+ 124:         for cam in self.cameras.values():
+ 125:             cam.connect()
+ 126:
+ 127:         self.configure()
+ 128:         logger.info(f"{self} connected.")
+ 145:     def configure(self) -> None:
+ 146:         with self.bus.torque_disabled():
+ 147:             self.bus.configure_motors()
+ 148:             for motor in self.bus.motors:
+ 149:                 self.bus.set_operating_mode("position", motor)
+ 150:                 self.bus.write("P_Coefficient", motor, self.config.position_p_coefficient)
+ 151:                 self.bus.write("I_Coefficient", motor, self.config.position_i_coefficient)
+ 152:                 self.bus.write("D_Coefficient", motor, self.config.position_d_coefficient)
+ 153:
+ 154:                 if motor == "gripper":
+ 155:                     self.bus.write("Max_Torque_Limit", motor, 500)  # 50% of max torque to avoid burnout
+ 156:                     self.bus.write("Protection_Current", motor, 250)  # 50% of max current to avoid burnout
+ 157:                     self.bus.write("Overload_Torque", motor, 25)  # 25% torque when overloaded
+ 188:     def send_action(self, action: RobotAction) -> RobotAction:
+ 189:         """Command arm to move to a target joint configuration.
+ 190:
+ 191:         The relative action magnitude may be clipped depending on the configuration parameter
+ 192:         `max_relative_target`. In this case, the action sent differs from original action.
+ 193:         Thus, this function always returns the action actually sent.
+ 194:
+ 195:         Raises:
+ 196:             RobotDeviceNotConnectedError: if robot is not connected.
+ 197:
+ 198:         Returns:
+ 199:             RobotAction: the action sent to the motors, potentially clipped.
+ 200:         """
+ 201:
+ 202:         goal_pos = {key.removesuffix(".pos"): val for key, val in action.items() if key.endswith(".pos")}
+ 203:
+ 204:         # Cap goal position when too far away from present position.
+ 205:         # /!\ Slower fps expected due to reading from the follower.
+ 206:         if self.config.max_relative_target is not None:
+ 207:             present_pos = self.bus.sync_read("Present_Position", num_retry=self.config.num_read_retries)
+ 208:             goal_present_pos = {key: (g_pos, present_pos[key]) for key, g_pos in goal_pos.items()}
+ 209:             goal_pos = ensure_safe_goal_position(goal_present_pos, self.config.max_relative_target)
+ 210:
+ 211:         # Send goal position to the arm
+ 212:         self.bus.sync_write("Goal_Position", goal_pos)
+ 213:         return {f"{motor}.pos": val for motor, val in goal_pos.items()}
+ 216:     def disconnect(self):
+ 217:         self.bus.disconnect(self.config.disable_torque_on_disconnect)
+ 218:         for cam in self.cameras.values():
+ 219:             cam.disconnect()
+ 220:
+ 221:         logger.info(f"{self} disconnected.")

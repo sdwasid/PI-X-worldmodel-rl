@@ -1,0 +1,981 @@
+SO101 FIRST TORQUE ENABLE SOURCE REVIEW
+STATIC ONLY - NO HARDWARE ACCESS
+
+=================================================================
+FILE: src/lerobot/robots/so_follower/so_follower.py
+=================================================================
+  21: from lerobot.cameras import DepthCamera, make_cameras_from_configs
+  22: from lerobot.lerobot_types import RobotAction, RobotObservation
+  23: from lerobot.motors import Motor, MotorNormMode, SerialMotorsBus
+  24: from lerobot.utils.decorators import check_if_already_connected, check_if_not_connected
+  25:
+  26: from ..robot import Robot
+  27: from ..utils import ensure_safe_goal_position
+  28: from .config_so_follower import SOFollowerRobotConfig
+  29:
+  30: logger = logging.getLogger(__name__)
+  76:                 "wrist_roll": Motor(5, "sts3215", norm_mode_body),
+  77:                 "gripper": Motor(6, "sts3215", MotorNormMode.RANGE_0_100),
+  78:             },
+  79:             calibration=self.calibration,
+  80:         )
+  81:         self.cameras = make_cameras_from_configs(config.cameras)
+  82:
+ 104:         return self._motors_ft
+ 105:
+ 106:     @property
+ 107:     def is_connected(self) -> bool:
+ 108:         return self.bus.is_connected and all(cam.is_connected for cam in self.cameras.values())
+ 109:
+ 110:     @check_if_already_connected
+ 111:     def connect(self, calibrate: bool = True) -> None:
+ 112:         """
+ 113:         We assume that at connection time, arm is in a rest position,
+ 114:         and torque can be safely disabled to run calibration.
+ 115:         """
+ 116:
+ 117:         self.bus.connect()
+ 118:         if not self.is_calibrated and calibrate:
+ 119:             logger.info(
+ 120:                 "Mismatch between calibration values in the motor and the calibration file or no calibration file found"
+ 121:             )
+ 122:             self.calibrate()
+ 123:
+ 124:         for cam in self.cameras.values():
+ 125:             cam.connect()
+ 126:
+ 127:         self.configure()
+ 128:         logger.info(f"{self} connected.")
+ 129:
+ 130:     @property
+ 131:     def is_calibrated(self) -> bool:
+ 132:         return self.bus.is_calibrated
+ 133:
+ 134:     def calibrate(self) -> None:
+ 135:         if self._keep_calibration_file(self.bus):
+ 136:             return
+ 137:
+ 138:         print(_HOMING_POSITION_DIAGRAM)
+ 139:         print("Video walkthrough: https://huggingface.co/docs/lerobot/main/en/so101#calibration-video")
+ 140:         self.calibration = self.bus.record_calibration("position", full_turn_motors=["wrist_roll"])
+ 141:         self.bus.write_calibration(self.calibration)
+ 142:         self._save_calibration()
+ 143:         print("Calibration saved to", self.calibration_fpath)
+ 144:
+ 145:     def configure(self) -> None:
+ 146:         with self.bus.torque_disabled():
+ 147:             self.bus.configure_motors()
+ 148:             for motor in self.bus.motors:
+ 149:                 self.bus.set_operating_mode("position", motor)
+ 150:                 self.bus.write("P_Coefficient", motor, self.config.position_p_coefficient)
+ 151:                 self.bus.write("I_Coefficient", motor, self.config.position_i_coefficient)
+ 152:                 self.bus.write("D_Coefficient", motor, self.config.position_d_coefficient)
+ 153:
+ 154:                 if motor == "gripper":
+ 155:                     self.bus.write("Max_Torque_Limit", motor, 500)  # 50% of max torque to avoid burnout
+ 156:                     self.bus.write("Protection_Current", motor, 250)  # 50% of max current to avoid burnout
+ 157:                     self.bus.write("Overload_Torque", motor, 25)  # 25% torque when overloaded
+ 158:
+ 159:     def setup_motors(self) -> None:
+ 160:         self.bus.setup_motors()
+ 161:
+ 162:     @check_if_not_connected
+ 163:     def get_observation(self) -> RobotObservation:
+ 164:         # Read arm position
+ 165:         start = time.perf_counter()
+ 166:         obs_dict = self.bus.sync_read("Present_Position", num_retry=self.config.num_read_retries)
+ 167:         obs_dict = {f"{motor}.pos": val for motor, val in obs_dict.items()}
+ 168:         dt_ms = (time.perf_counter() - start) * 1e3
+ 169:         logger.debug(f"{self} read state: {dt_ms:.1f}ms")
+ 184:
+ 185:         return obs_dict
+ 186:
+ 187:     @check_if_not_connected
+ 188:     def send_action(self, action: RobotAction) -> RobotAction:
+ 189:         """Command arm to move to a target joint configuration.
+ 190:
+ 193:         Thus, this function always returns the action actually sent.
+ 194:
+ 195:         Raises:
+ 196:             RobotDeviceNotConnectedError: if robot is not connected.
+ 197:
+ 198:         Returns:
+ 199:             RobotAction: the action sent to the motors, potentially clipped.
+ 204:         # Cap goal position when too far away from present position.
+ 205:         # /!\ Slower fps expected due to reading from the follower.
+ 206:         if self.config.max_relative_target is not None:
+ 207:             present_pos = self.bus.sync_read("Present_Position", num_retry=self.config.num_read_retries)
+ 208:             goal_present_pos = {key: (g_pos, present_pos[key]) for key, g_pos in goal_pos.items()}
+ 209:             goal_pos = ensure_safe_goal_position(goal_present_pos, self.config.max_relative_target)
+ 210:
+ 211:         # Send goal position to the arm
+ 212:         self.bus.sync_write("Goal_Position", goal_pos)
+ 213:         return {f"{motor}.pos": val for motor, val in goal_pos.items()}
+ 214:
+ 215:     @check_if_not_connected
+ 216:     def disconnect(self):
+ 217:         self.bus.disconnect(self.config.disable_torque_on_disconnect)
+ 218:         for cam in self.cameras.values():
+ 219:             cam.disconnect()
+ 220:
+ 221:         logger.info(f"{self} disconnected.")
+ 222:
+ 223:
+ 224: SO100Follower = SOFollower
+
+=================================================================
+FILE: src/lerobot/motors/feetech/feetech.py
+=================================================================
+  22: import warnings
+  23: from enum import Enum
+  24:
+  25: from ..motors_bus import Motor, MotorCalibration, SerialMotorsBus
+  26:
+  27:
+  28: class OperatingMode(Enum):
+  29:     """Values of the Feetech operating mode register; use `SerialMotorsBus.set_operating_mode` instead."""
+  30:
+  31:     POSITION = 0
+  32:     VELOCITY = 1
+  34:     STEP = 3
+  35:
+  36:
+  37: class TorqueMode(Enum):
+  38:     ENABLED = 1
+  39:     DISABLED = 0
+  40:
+  46:         self,
+  47:         port: str,
+  48:         motors: dict[str, Motor],
+  49:         calibration: dict[str, MotorCalibration] | None = None,
+  50:         protocol_version: int | None = None,
+  51:     ) -> None:
+  52:         warnings.warn(
+  56:             DeprecationWarning,
+  57:             stacklevel=2,
+  58:         )
+  59:         super().__init__(port, motors, calibration)
+
+=================================================================
+FILE: src/lerobot/motors/motors_bus.py
+=================================================================
+  27: from pprint import pformat
+  28: from typing import TYPE_CHECKING
+  29:
+  30: from lerobot.utils.decorators import check_if_already_connected, check_if_not_connected
+  31: from lerobot.utils.errors import DeviceNotConnectedError
+  32: from lerobot.utils.import_utils import _rustypot_available, require_package
+  33: from lerobot.utils.utils import enter_pressed, move_cursor_up
+  34:
+  59:         self,
+  60:         port: str,
+  61:         motors: dict[str, Motor],
+  62:         calibration: dict[str, MotorCalibration] | None = None,
+  63:     ):
+  64:         self.port = port
+  65:         self.motors = motors
+  66:         self.calibration = calibration if calibration else {}
+  67:
+  68:     @abc.abstractmethod
+  69:     def connect(self, handshake: bool = True) -> None:
+  70:         """Establish connection to the motors."""
+  71:         pass
+  72:
+  73:     @abc.abstractmethod
+  74:     def disconnect(self, disable_torque: bool = True) -> None:
+  75:         """Disconnect from the motors."""
+  76:         pass
+  77:
+  78:     @property
+  79:     @abc.abstractmethod
+  80:     def is_connected(self) -> bool:
+  81:         """Check if connected to the motors."""
+  82:         pass
+  83:
+  84:     @abc.abstractmethod
+ 102:         pass
+ 103:
+ 104:     @abc.abstractmethod
+ 105:     def enable_torque(self, motors: str | list[str] | None = None, num_retry: int = 0) -> None:
+ 106:         """Enable torque on selected motors."""
+ 107:         pass
+ 108:
+ 109:     @abc.abstractmethod
+ 110:     def disable_torque(self, motors: str | list[str] | None = None, num_retry: int = 0) -> None:
+ 111:         """Disable torque on selected motors."""
+ 112:         pass
+ 113:
+ 114:     @abc.abstractmethod
+ 115:     def read_calibration(self) -> dict[str, MotorCalibration]:
+ 116:         """Read calibration parameters from the motors."""
+ 117:         pass
+ 118:
+ 119:     @abc.abstractmethod
+ 120:     def write_calibration(self, calibration_dict: dict[str, MotorCalibration], cache: bool = True) -> None:
+ 121:         """Write calibration parameters to the motors."""
+ 122:         pass
+ 123:
+ 124:
+ 129:
+ 130:
+ 131: class DriveMode(Enum):
+ 132:     """Value of a Dynamixel `Drive_Mode` register, and of `MotorCalibration.drive_mode`."""
+ 133:
+ 134:     NON_INVERTED = 0
+ 135:     INVERTED = 1
+ 136:
+ 137:
+ 138: @dataclass
+ 139: class MotorCalibration:
+ 140:     id: int
+ 141:     drive_mode: int
+ 142:     homing_offset: int
+ 157:     """Read and write a chain of servos daisy-chained on one serial port, Feetech or Dynamixel.
+ 158:
+ 159:     rustypot handles each model's metadata (control table, resolution, baud rates, operating
+ 160:     modes) and the serial I/O; LeRobot handles normalisation, calibration and the recommended
+ 161:     settings. Motors of several models, such as STS and SCS or XL430 and XL330, share the port.
+ 162:
+ 163:     To find the port, run:
+ 167:     >>> ["/dev/tty.usbmodem575E0032081", "/dev/tty.usbmodem575E0031751"]
+ 168:     >>> Remove the usb cable from your MotorsBus and press Enter when done.
+ 169:     >>> The port of this MotorsBus is /dev/tty.usbmodem575E0031751.
+ 170:     >>> Reconnect the usb cable.
+ 171:     ```
+ 172:
+ 173:     Example for a single Feetech sts3215 on the bus:
+ 178:         port="/dev/tty.usbmodem575E0031751",
+ 179:         motors={"my_motor": Motor(1, "sts3215", MotorNormMode.RANGE_M100_100)},
+ 180:     )
+ 181:     bus.connect()
+ 182:
+ 183:     position = bus.read("Present_Position", "my_motor", normalize=False)
+ 184:
+ 185:     # Move a few motor steps as an example
+ 186:     bus.write("Goal_Position", "my_motor", position + 30, normalize=False)
+ 187:
+ 188:     bus.disconnect()
+ 189:     ```
+ 190:     """
+ 191:
+ 194:     # timer of a USB adapter. Each retry waits again.
+ 195:     default_timeout: int = 50
+ 196:     # Register names are matched without case, as rustypot does.
+ 197:     normalized_data: frozenset[str] = frozenset({"goal_position", "present_position"})
+ 198:
+ 199:     def __init__(
+ 200:         self,
+ 201:         port: str,
+ 202:         motors: dict[str, Motor],
+ 203:         calibration: dict[str, MotorCalibration] | None = None,
+ 204:     ) -> None:
+ 205:         super().__init__(port, motors, calibration)
+ 206:
+ 207:         models = {m.model for m in self.motors.values()}
+ 208:         self._models = {model: self._find_model(model) for model in models}
+ 212:         self._definitions: dict[int, rustypot.ServoDefinition] = {
+ 213:             m.id: self._models[m.model][1] for m in self.motors.values()
+ 214:         }
+ 215:         self._bus: rustypot.Bus | None = None  # open while connected
+ 216:
+ 217:         self._validate_motors()
+ 218:
+ 251:         return rustypot.Bus(self.port, self.default_baudrate, self.default_timeout / 1000, self._definitions)
+ 252:
+ 253:     @property
+ 254:     def _connected_bus(self) -> rustypot.Bus:
+ 255:         """The open rustypot `Bus`."""
+ 256:         if self._bus is None:
+ 257:             raise DeviceNotConnectedError(
+ 258:                 f"{self.__class__.__name__} is not connected. Run `.connect()` first."
+ 259:             )
+ 260:         return self._bus
+ 261:
+ 287:         return self._models[model][0]
+ 288:
+ 289:     def _inverts_in_software(self, motor: str) -> bool:
+ 290:         """Whether the calibration's drive mode is applied when normalising. A Dynamixel
+ 291:         inverts itself through its `Drive_Mode` register; a Feetech has none."""
+ 292:         return not self._has_register(motor, "Drive_Mode")
+ 293:
+ 389:             )
+ 390:
+ 391:     @property
+ 392:     def is_connected(self) -> bool:
+ 393:         """bool: `True` if the underlying serial port is open."""
+ 394:         return self._bus is not None
+ 395:
+ 396:     @check_if_already_connected
+ 397:     def connect(self, handshake: bool = True) -> None:
+ 398:         """Open the serial port and check the motors.
+ 399:
+ 400:         Args:
+ 401:             handshake (`bool`, *optional*, defaults to `True`):
+ 402:                 Whether to check that every motor answers with the model number of its model, and
+ 403:                 that the Feetech motors of one definition run one firmware.
+ 404:
+ 405:         Raises:
+ 406:             DeviceAlreadyConnectedError: If the port is already open.
+ 407:             ConnectionError: If the port could not be opened.
+ 408:             RuntimeError: If the handshake fails; the port is closed again.
+ 409:         """
+ 410:
+ 411:         self._connect(handshake)
+ 412:         logger.debug(f"{self.__class__.__name__} connected.")
+ 413:
+ 414:     def _connect(self, handshake: bool = True) -> None:
+ 415:         try:
+ 416:             self._bus = self._open_bus()
+ 417:         except OSError as e:
+ 418:             raise ConnectionError(
+ 419:                 f"\nCould not connect on port '{self.port}'. Make sure you are using the correct port."
+ 420:                 "\nTry running `lerobot-find-port`\n"
+ 421:             ) from e
+ 422:         if not handshake:
+ 423:             return
+ 424:         try:
+ 425:             self._handshake()
+ 426:         except Exception:
+ 427:             # Never leave the port open behind a failed handshake: the next
+ 428:             # connect() would find it already taken.
+ 429:             self._close()
+ 430:             raise
+ 431:
+ 432:     def _close(self) -> None:
+ 433:         self._connected_bus.close()
+ 434:         self._bus = None
+ 435:
+ 436:     def _handshake(self) -> None:
+ 437:         self._assert_motors_exist()
+ 438:         self._assert_same_firmware()
+ 439:
+ 440:     def disconnect(self, disable_torque: bool = True) -> None:
+ 441:         """Close the serial port, by default with the torque of every motor off.
+ 442:
+ 443:         Safe to call on a bus that is already disconnected, and the port is released even if
+ 444:         disabling the torque fails.
+ 445:
+ 446:         Args:
+ 447:             disable_torque (`bool`, *optional*, defaults to `True`):
+ 448:                 Whether to disable the torque of every motor before closing the port, so that no
+ 449:                 motor is left resisting.
+ 450:         """
+ 451:
+ 452:         if not self.is_connected:
+ 453:             return
+ 454:
+ 455:         try:
+ 456:             if disable_torque:
+ 457:                 self.disable_torque(num_retry=5)
+ 458:         finally:
+ 459:             self._close()
+ 460:
+ 461:         logger.debug(f"{self.__class__.__name__} disconnected.")
+ 462:
+ 463:     def _scan(self, definition: rustypot.ServoDefinition) -> dict[int, int]:
+ 464:         """Every id answering at the current baud rate, with its model number: one broadcast
+ 465:         ping when the servo answers one, which covers a USB adapter's latency once, else one
+ 466:         read per id."""
+ 467:         if definition.supports_broadcast_ping:
+ 468:             return self._connected_bus.broadcast_scan(definition)
+ 469:         return self._connected_bus.scan(definition)
+ 470:
+ 471:     def setup_motor(
+ 472:         self, motor: str, initial_baudrate: int | None = None, initial_id: int | None = None
+ 476:         The motor must be the only one on the bus. Unless both `initial_baudrate` and
+ 477:         `initial_id` are given, it is found first: at `initial_baudrate` when only that is
+ 478:         given, else across the baud rates of its model; an `initial_id` given alone is replaced
+ 479:         by the id found. rustypot then turns its torque off, opens its EEPROM, and writes the id
+ 480:         and the baud rate.
+ 481:
+ 482:         Args:
+ 489:
+ 490:         Raises:
+ 491:             RuntimeError: If the motor is not found, is not of its model, or does not answer as
+ 492:                 configured once set up.
+ 493:             ConnectionError: If communication with the motor fails.
+ 494:         """
+ 495:         if not self.is_connected:
+ 496:             self._connect(handshake=False)
+ 497:
+ 498:         definition = self._definition(motor)
+ 499:         target_id = self.motors[motor].id
+ 509:             try:
+ 510:                 # The motor may answer at an id the bus does not have, or has for another
+ 511:                 # motor: rustypot reaches it there through its definition.
+ 512:                 self._connected_bus.change_id(definition, initial_id, target_id)
+ 513:                 self._connected_bus.change_baudrate(definition, target_id, self.default_baudrate)
+ 514:             except _TRANSPORT_ERRORS as e:
+ 515:                 raise ConnectionError(
+ 516:                     f"Failed to set up '{motor}' (motor ID {initial_id} at {initial_baudrate} baud). {e}"
+ 517:                 ) from e
+ 518:         finally:
+ 519:             self.set_baudrate(self.default_baudrate)
+ 520:
+ 521:         # A motor answers the id and baud rate writes before they take effect: check it now
+ 522:         # answers as configured.
+ 523:         expected = self._model_number(self.motors[motor].model)
+ 524:         if (found := self.ping(target_id)) != expected:
+ 525:             raise RuntimeError(
+ 536:                 from the gripper down on an arm.
+ 537:         """
+ 538:         for motor in reversed(self.motors) if motors is None else motors:
+ 539:             input(f"Connect the controller board to the '{motor}' motor only and press enter.")
+ 540:             self.setup_motor(motor)
+ 541:             print(f"'{motor}' motor id set to {self.motors[motor].id}")
+ 542:
+ 563:                     raise RuntimeError(
+ 564:                         f"Found a motor at {baudrate} baud with motor ID {found_id}, but its model number "
+ 565:                         f"{found_model} is different than the one expected: {expected_model_nb}. Make sure "
+ 566:                         f"only the intended motor, '{motor}' (model '{model}'), is connected."
+ 567:                     )
+ 568:                 return baudrate, found_id
+ 569:
+ 570:         raise RuntimeError(f"Motor '{motor}' (model '{model}') was not found. Make sure it is connected.")
+ 571:
+ 572:     def configure_motors(
+ 573:         self, return_delay_time: int = 0, maximum_acceleration: int = 254, acceleration: int = 254
+ 574:     ) -> None:
+ 575:         """Write LeRobot's recommended settings to every motor.
+ 576:
+ 577:         Args:
+ 578:             return_delay_time (`int`, *optional*, defaults to `0`):
+ 579:                 Delay before a motor answers, in units of 2 µs; the motors leave the factory at
+ 580:                 250 (500 µs).
+ 581:             maximum_acceleration (`int`, *optional*, defaults to `254`):
+ 582:                 Acceleration ceiling, on the servos that have one (Feetech STS), high to speed up
+ 583:                 acceleration and deceleration.
+ 584:             acceleration (`int`, *optional*, defaults to `254`):
+ 585:                 Acceleration, on the servos that have it (Feetech).
+ 586:         """
+ 587:         for motor in self.motors:
+ 588:             self.write("Return_Delay_Time", motor, return_delay_time)
+ 589:             if self._has_register(motor, "Maximum_Acceleration"):
+ 590:                 self.write("Maximum_Acceleration", motor, maximum_acceleration)
+ 591:             if self._has_register(motor, "Acceleration"):
+ 592:                 self.write("Acceleration", motor, acceleration)
+ 593:
+ 594:             # STS3215: clear Phase bit 4 to keep positions within [0, resolution - 1].
+ 595:             if self.motors[motor].model == "sts3215":
+ 596:                 phase = self.read("Phase", motor, normalize=False)
+ 597:                 if phase & 0x10:
+ 598:                     self.write("Phase", motor, phase & ~0x10)
+ 599:
+ 600:     def set_operating_mode(self, mode: str, motors: NameOrID | Sequence[NameOrID] | None = None) -> None:
+ 601:         """Put the selected motors in an operating mode, given by name.
+ 602:
+ 603:         The modes come from each motor's definition, so they depend on the model, not only on
+ 604:         the family: the Feetech SCS0009 has none. The mode must exist for every selected motor,
+ 605:         which is checked before any motor changes mode. Write it with the torque off.
+ 606:
+ 607:         - `position`: holds a goal position within one turn and the position limits.
+ 608:         - `velocity`: turns endlessly at a goal velocity, as a wheel.
+ 609:         - `pwm`: drives the motor voltage directly, open loop.
+ 610:         - `step` (Feetech): moves by the number of steps written as the goal position.
+ 611:         - `current` (Dynamixel): holds a goal current, that is a torque, whatever the position.
+ 612:         - `extended_position` (Dynamixel): holds a goal position over several turns. The
+ 613:           `Min_Position_Limit` and `Max_Position_Limit` registers are ignored in this mode.
+ 614:         - `current_based_position` (Dynamixel): holds a goal position over several turns with
+ 615:           the current capped by the goal current, as a gripper that must not crush what it holds.
+ 616:
+ 617:         Args:
+ 618:             mode (`str`):
+ 619:                 Name of the operating mode, e.g. `"position"`.
+ 620:             motors (`str | int | Sequence[str | int]`, *optional*):
+ 621:                 Motors to set, by name or id. `None` selects every motor.
+ 622:
+ 623:         Raises:
+ 624:             ValueError: If a selected motor has no such mode; no motor has changed mode then.
+ 625:         """
+ 626:         motor_names = self._get_motors_list(motors)
+ 627:         for motor in motor_names:
+ 628:             modes = self._definition(motor).operating_modes
+ 629:             if mode not in modes:
+ 630:                 raise ValueError(
+ 631:                     f"Motor '{motor}' ({self.motors[motor].model}) has no '{mode}' operating mode: {sorted(modes)}."
+ 632:                 )
+ 633:         for motor in motor_names:
+ 634:             self.write("Operating_Mode", motor, self._definition(motor).operating_modes[mode])
+ 635:
+ 636:     def _set_torque(
+ 637:         self, motors: NameOrID | Sequence[NameOrID] | None, enabled: bool, num_retry: int
+ 638:     ) -> None:
+ 639:         names = self._get_motors_list(motors)
+ 640:         ids = [self._get_motor_id(motor) for motor in names]
+ 641:         failed = self._connected_bus.set_torque(ids, enabled, retries=num_retry)
+ 642:         if failed:
+ 643:             details = ", ".join(
+ 644:                 f"'{self._id_to_name(id_)}' (motor ID {id_}): {error}" for id_, error in failed.items()
+ 645:             )
+ 646:             raise ConnectionError(
+ 647:                 f"Failed to {'enable' if enabled else 'disable'} torque after {num_retry + 1} tries on {details}."
+ 648:             )
+ 649:
+ 650:     @check_if_not_connected
+ 651:     def disable_torque(self, motors: NameOrID | Sequence[NameOrID] | None = None, num_retry: int = 0) -> None:
+ 652:         """Disable the torque of the selected motors.
+ 653:
+ 654:         With the torque off, a motor's EEPROM can be written, and a Feetech motor's lock opens
+ 655:         for it. Every selected motor is attempted; failures are reported, and unresponsive
+ 656:         motors may remain torque-enabled.
+ 657:
+ 658:         Args:
+ 659:             motors (`str | int | Sequence[str | int]`, *optional*):
+ 660:                 Motors to free, by name or id. `None` selects every motor.
+ 661:             num_retry (`int`, *optional*, defaults to `0`):
+ 662:                 Additional attempts on each motor after a communication failure.
+ 663:
+ 664:         Raises:
+ 665:             ConnectionError: If some motors could not be reached; the message names them.
+ 666:         """
+ 667:         self._set_torque(motors, False, num_retry)
+ 668:
+ 669:     @check_if_not_connected
+ 670:     def enable_torque(self, motors: NameOrID | Sequence[NameOrID] | None = None, num_retry: int = 0) -> None:
+ 671:         """Enable the torque of the selected motors, and close the lock of Feetech motors.
+ 672:
+ 673:         Args:
+ 674:             motors (`str | int | Sequence[str | int]`, *optional*):
+ 675:                 Motors to hold, by name or id. `None` selects every motor.
+ 676:             num_retry (`int`, *optional*, defaults to `0`):
+ 677:                 Additional attempts on each motor after a communication failure.
+ 678:
+ 679:         Raises:
+ 680:             ConnectionError: If some motors could not be reached; the message names them.
+ 681:         """
+ 682:         self._set_torque(motors, True, num_retry)
+ 683:
+ 684:     @contextmanager
+ 685:     def torque_disabled(self, motors: NameOrID | Sequence[NameOrID] | None = None) -> Iterator[None]:
+ 686:         """Disable the torque of the selected motors for the duration of a `with` block.
+ 687:
+ 688:         The torque is enabled again on exit, even when the block raises, which suits configuring
+ 689:         motors.
+ 690:
+ 691:         Args:
+ 692:             motors (`str | int | Sequence[str | int]`, *optional*):
+ 693:                 Motors to free, by name or id. `None` selects every motor.
+ 694:
+ 695:         Example:
+ 696:             ```python
+ 697:             >>> with bus.torque_disabled():  # doctest: +SKIP
+ 698:             ...     bus.set_operating_mode("position")
+ 699:             ```
+ 700:         """
+ 701:         self.disable_torque(motors)
+ 702:         try:
+ 703:             yield
+ 704:         finally:
+ 705:             self.enable_torque(motors)
+ 706:
+ 707:     @check_if_not_connected
+ 708:     def set_baudrate(self, baudrate: int) -> None:
+ 709:         """Change the baud rate of the open port.
+ 710:
+ 711:         The port opens at `default_baudrate` on every connect.
+ 712:
+ 713:         Args:
+ 714:             baudrate (`int`):
+ 715:                 Baud rate, in bits per second.
+ 716:         """
+ 717:         self._connected_bus.set_baudrate(baudrate)
+ 718:
+ 719:     def _same_calibration(self, motor: str, actual: MotorCalibration) -> bool:
+ 720:         """Whether the `actual` calibration read from the motor matches the cached one of
+ 721:         `motor`. The homing offset and the drive mode only count on motors with those
+ 722:         registers: a Feetech's drive mode lives in the calibration file alone."""
+ 723:         cached = self.calibration[motor]
+ 724:         return (
+ 725:             (cached.range_min, cached.range_max) == (actual.range_min, actual.range_max)
+ 726:             and (
+ 727:                 cached.homing_offset == actual.homing_offset or not self._has_register(motor, "Homing_Offset")
+ 728:             )
+ 729:             and (cached.drive_mode == actual.drive_mode or not self._has_register(motor, "Drive_Mode"))
+ 730:         )
+ 731:
+ 732:     @property
+ 733:     def is_calibrated(self) -> bool:
+ 734:         """Whether the cached calibration matches the one in the motors.
+ 735:
+ 736:         Calibrations are matched by motor name: the ids they hold are not compared. The homing
+ 737:         offset and the drive mode count only on the motors with those registers.
+ 738:         """
+ 739:         motors_calibration = self.read_calibration()
+ 740:         if set(motors_calibration) != set(self.calibration):
+ 741:             return False
+ 742:         return all(self._same_calibration(motor, cal) for motor, cal in motors_calibration.items())
+ 743:
+ 744:     def read_calibration(self) -> dict[str, MotorCalibration]:
+ 745:         """Read the calibration of every motor.
+ 746:
+ 747:         A motor without a homing offset register (Feetech SCS) reports 0, and one without a
+ 748:         `Drive_Mode` register (Feetech) reports drive mode 0.
+ 749:
+ 750:         Returns:
+ 751:             `dict[str, MotorCalibration]`: The calibration of each motor, by name.
+ 752:         """
+ 753:         mins = self.sync_read("Min_Position_Limit", normalize=False)
+ 754:         maxes = self.sync_read("Max_Position_Limit", normalize=False)
+ 755:         offsets = self._sync_read_where("Homing_Offset")
+ 756:         drive_modes = self._sync_read_where("Drive_Mode")
+ 757:
+ 758:         return {
+ 759:             motor: MotorCalibration(
+ 760:                 id=m.id,
+ 761:                 drive_mode=int(drive_modes.get(motor, 0)),
+ 762:                 homing_offset=int(offsets.get(motor, 0)),
+ 763:                 range_min=int(mins[motor]),
+ 764:                 range_max=int(maxes[motor]),
+ 765:             )
+ 766:             for motor, m in self.motors.items()
+ 767:         }
+ 771:         motors = [motor for motor in self.motors if self._has_register(motor, data_name)]
+ 772:         return self.sync_read(data_name, motors, normalize=False) if motors else {}
+ 773:
+ 774:     def write_calibration(self, calibration_dict: dict[str, MotorCalibration], cache: bool = True) -> None:
+ 775:         """Write a calibration to the motors, and by default cache it.
+ 776:
+ 777:         The position limits are written to every motor, and the homing offset to the motors
+ 778:         that have one. Neither the id nor the drive mode is written: a Feetech's drive mode is
+ 779:         applied in software when normalising, and a Dynamixel's `Drive_Mode` register is set on
+ 780:         its own.
+ 781:
+ 782:         Args:
+ 783:             calibration_dict (`dict[str, MotorCalibration]`):
+ 784:                 Calibration of each motor, by name, as [`~SerialMotorsBus.read_calibration`]
+ 785:                 returns it.
+ 786:             cache (`bool`, *optional*, defaults to `True`):
+ 787:                 Whether to keep the calibration as the bus' `calibration`, which normalises the
+ 788:                 positions.
+ 789:         """
+ 790:         for motor, calibration in calibration_dict.items():
+ 791:             if self._has_register(motor, "Homing_Offset"):
+ 792:                 self.write("Homing_Offset", motor, calibration.homing_offset)
+ 793:             self.write("Min_Position_Limit", motor, calibration.range_min)
+ 794:             self.write("Max_Position_Limit", motor, calibration.range_max)
+ 795:
+ 796:         if cache:
+ 797:             self.calibration = calibration_dict
+ 798:
+ 799:     def reset_calibration(self, motors: NameOrID | Sequence[NameOrID] | None = None) -> None:
+ 800:         """Restore the factory calibration of the selected motors.
+ 801:
+ 802:         The homing offset is set to 0 on the motors that have one, and the position limits span
+ 803:         the whole encoder. The cached `calibration` is cleared.
+ 804:
+ 805:         Args:
+ 806:             motors (`str | int | Sequence[str | int]`, *optional*):
+ 807:                 Motors to reset, by name or id. `None` selects every motor.
+ 808:         """
+ 809:         motor_names = self._get_motors_list(motors)
+ 810:
+ 811:         for motor in motor_names:
+ 812:             max_res = self.resolution(self._get_motor_model(motor)) - 1
+ 813:             if self._has_register(motor, "Homing_Offset"):
+ 814:                 self.write("Homing_Offset", motor, 0, normalize=False)
+ 815:             self.write("Min_Position_Limit", motor, 0, normalize=False)
+ 816:             self.write("Max_Position_Limit", motor, max_res, normalize=False)
+ 817:
+ 818:         self.calibration = {}
+ 819:
+ 820:     def set_half_turn_homings(self, motors: NameOrID | Sequence[NameOrID] | None = None) -> dict[str, int]:
+ 821:         """Make the present position of each selected motor a half turn.
+ 822:
+ 823:         The calibration of the motors is reset, then each gets the homing offset that brings its
+ 824:         present position to half its encoder, e.g. 2047 on a 12-bit one. Every selected motor
+ 825:         must have a homing offset, which is checked before any register is written.
+ 826:
+ 843:         if without := [motor for motor in motor_names if motor not in signs]:
+ 844:             raise ValueError(f"Motors {without} have no homing offset.")
+ 845:
+ 846:         self.reset_calibration(motor_names)
+ 847:         positions = self.sync_read("Present_Position", motor_names, normalize=False)
+ 848:         homing_offsets = self._get_half_turn_homings(positions, signs)
+ 849:         for motor, offset in homing_offsets.items():
+ 850:             self.write("Homing_Offset", motor, offset)
+ 878:     ) -> tuple[dict[str, Value], dict[str, Value]]:
+ 879:         """Record the range each selected motor is moved through by hand, until ENTER.
+ 880:
+ 881:         The joints are moved by hand, with the torque off, while a live table shows the
+ 882:         positions.
+ 883:
+ 884:         Args:
+ 896:         """
+ 897:         motor_names = self._get_motors_list(motors)
+ 898:
+ 899:         start_positions = self.sync_read("Present_Position", motor_names, normalize=False, num_retry=5)
+ 900:         mins = start_positions.copy()
+ 901:         maxes = start_positions.copy()
+ 902:
+ 903:         user_pressed_enter = False
+ 904:         while not user_pressed_enter:
+ 905:             positions = self.sync_read("Present_Position", motor_names, normalize=False, num_retry=5)
+ 906:             mins = {motor: min(positions[motor], min_) for motor, min_ in mins.items()}
+ 907:             maxes = {motor: max(positions[motor], max_) for motor, max_ in maxes.items()}
+ 908:
+ 928:
+ 929:         return mins, maxes
+ 930:
+ 931:     def record_calibration(
+ 932:         self,
+ 933:         mode: str,
+ 934:         full_turn_motors: Sequence[str],
+ 935:         inverted_motors: Sequence[str] = (),
+ 936:         motors: Sequence[str] | None = None,
+ 937:     ) -> dict[str, MotorCalibration]:
+ 938:         """Calibrate motors moved by hand.
+ 939:
+ 940:         The selected motors are freed, put in an operating mode and given their direction: a
+ 941:         motor with a `Drive_Mode` register gets it written, inverted or not, while on the others,
+ 942:         as Feetech servos, an inversion is applied in software when normalising. The user then
+ 943:         holds the joints in the middle of their range of motion, which becomes a half turn of
+ 944:         each motor, and moves each joint through its whole range, recorded until ENTER. A
+ 945:         full-turn motor is not recorded: it spans the whole encoder of its model.
+ 946:
+ 947:         The motors need the operating mode and a homing offset, which the Feetech SCS0009 has
+ 948:         neither. Their homing offsets and position limits are rewritten, the cached
+ 949:         `calibration` is cleared, and their torque is left off. The calibration returned is not
+ 950:         written to the position limits nor saved: [`~SerialMotorsBus.write_calibration`] writes
+ 951:         it, and the device saves it.
+ 952:
+ 953:         Args:
+ 954:             mode (`str`):
+ 955:                 Operating mode of the motors, e.g. `"position"`.
+ 956:             full_turn_motors (`Sequence[str]`):
+ 957:                 Motors given the whole encoder range instead of the range they are moved through.
+ 958:             inverted_motors (`Sequence[str]`, *optional*, defaults to `()`):
+ 959:                 Motors turning the other way.
+ 960:             motors (`Sequence[str]`, *optional*):
+ 961:                 Motors to calibrate. `None` calibrates every motor.
+ 962:
+ 963:         Returns:
+ 964:             `dict[str, MotorCalibration]`: The calibration of each motor, in the order of the bus.
+ 965:
+ 966:         Raises:
+ 967:             ValueError: If a motor is not on the bus, or a full-turn or inverted motor is not one
+ 968:                 of the motors to calibrate; no motor has been touched then.
+ 969:         """
+ 970:         motor_names = self._get_motors_list(motors)
+ 971:         if unknown := [motor for motor in motor_names if motor not in self.motors]:
+ 972:             raise ValueError(f"Motors {unknown} are not on the bus.")
+ 973:         if outside := [motor for motor in (*full_turn_motors, *inverted_motors) if motor not in motor_names]:
+ 974:             raise ValueError(f"Motors {outside} are not among the motors to calibrate: {motor_names}.")
+ 975:
+ 976:         self.disable_torque(motor_names)
+ 977:         self.set_operating_mode(mode, motor_names)
+ 978:         drive_modes = {
+ 979:             motor: (DriveMode.INVERTED if motor in inverted_motors else DriveMode.NON_INVERTED).value
+ 980:             for motor in motor_names
+ 981:         }
+ 982:         for motor, drive_mode in drive_modes.items():
+ 983:             if self._has_register(motor, "Drive_Mode"):
+ 984:                 self.write("Drive_Mode", motor, drive_mode)
+ 985:
+ 986:         input("Move the joints to the middle of their range of motion and press ENTER....")
+ 987:         homing_offsets = self.set_half_turn_homings(motor_names)
+ 988:
+ 989:         recorded = [motor for motor in motor_names if motor not in full_turn_motors]
+ 990:         print(
+ 991:             f"Move {recorded} sequentially through their entire ranges of motion.\n"
+ 992:             "Recording positions. Press ENTER to stop..."
+ 993:         )
+ 994:         range_mins, range_maxes = self.record_ranges_of_motion(recorded)
+ 995:         for motor in full_turn_motors:
+ 996:             range_mins[motor] = 0
+ 997:             range_maxes[motor] = self.resolution(self.motors[motor].model) - 1
+ 998:
+ 999:         return {
+1000:             motor: MotorCalibration(
+1001:                 id=self.motors[motor].id,
+1002:                 drive_mode=drive_modes[motor],
+1003:                 homing_offset=int(homing_offsets[motor]),
+1004:                 range_min=int(range_mins[motor]),
+1005:                 range_max=int(range_maxes[motor]),
+1006:             )
+1007:             for motor in motor_names
+1008:         }
+1009:
+1010:     def _normalize(self, ids_values: dict[int, int]) -> dict[int, float]:
+1011:         if not self.calibration:
+1012:             raise RuntimeError(f"{self} has no calibration registered.")
+1013:
+1014:         normalized_values = {}
+1015:         for id_, val in ids_values.items():
+1016:             motor = self._id_to_name(id_)
+1017:             min_ = self.calibration[motor].range_min
+1018:             max_ = self.calibration[motor].range_max
+1019:             drive_mode = self._inverts_in_software(motor) and self.calibration[motor].drive_mode
+1020:             if max_ == min_:
+1021:                 raise ValueError(f"Invalid calibration for motor '{motor}': min and max are equal.")
+1022:
+1023:             bounded_val = min(max_, max(min_, val))
+1024:             if self.motors[motor].norm_mode is MotorNormMode.RANGE_M100_100:
+1037:         return normalized_values
+1038:
+1039:     def _unnormalize(self, ids_values: dict[int, float]) -> dict[int, int]:
+1040:         if not self.calibration:
+1041:             raise RuntimeError(f"{self} has no calibration registered.")
+1042:
+1043:         unnormalized_values = {}
+1044:         for id_, val in ids_values.items():
+1045:             motor = self._id_to_name(id_)
+1046:             min_ = self.calibration[motor].range_min
+1047:             max_ = self.calibration[motor].range_max
+1048:             drive_mode = self._inverts_in_software(motor) and self.calibration[motor].drive_mode
+1049:             if max_ == min_:
+1050:                 raise ValueError(f"Invalid calibration for motor '{motor}': min and max are equal.")
+1051:
+1052:             if self.motors[motor].norm_mode is MotorNormMode.RANGE_M100_100:
+1053:                 val = -val if drive_mode else val
+1066:
+1067:         return unnormalized_values
+1068:
+1069:     @check_if_not_connected
+1070:     def ping(self, motor: NameOrID, num_retry: int = 0) -> int | None:
+1071:         """The model number a motor answers with.
+1072:
+1084:         """
+1085:         try:
+1086:             return self._read("Model_Number", self._get_motor_id(motor), num_retry)
+1087:         except (ConnectionError, RuntimeError):
+1088:             return None
+1089:
+1090:     @check_if_not_connected
+1091:     def read(
+1092:         self,
+1093:         data_name: str,
+1100:
+1101:         Args:
+1102:             data_name (`str`):
+1103:                 Register name, e.g. `"Present_Position"`; the case does not matter.
+1104:             motor (`str`):
+1105:                 Motor name.
+1106:             normalize (`bool`, *optional*, defaults to `True`):
+1107:                 Whether to scale a position to the range its calibration and norm mode define.
+1108:             num_retry (`int`, *optional*, defaults to `0`):
+1109:                 Additional attempts after a communication failure.
+1110:
+1112:             `int | float`: The raw value, or the normalised one.
+1113:
+1114:         Raises:
+1115:             ConnectionError: If the motor does not answer.
+1116:             RuntimeError: If the motor refuses the read. An alarm in its status, as an
+1117:                 overload, does not raise.
+1118:         """
+1128:     def _read(self, data_name: str, motor_id: int, num_retry: int) -> int:
+1129:         """Read one register of a motor by id: `read` takes a name, `ping` any id."""
+1130:         try:
+1131:             value, status = self._connected_bus.read_register_with_error(
+1132:                 motor_id, data_name.lower(), retries=num_retry
+1133:             )
+1134:         except _TRANSPORT_ERRORS as e:
+1135:             raise ConnectionError(
+1136:                 f"Failed to read '{data_name}' from motor ID {motor_id} after {num_retry + 1} tries. {e}"
+1137:             ) from e
+1138:
+1143:
+1144:         return value
+1145:
+1146:     @check_if_not_connected
+1147:     def write(
+1148:         self, data_name: str, motor: str, value: Value, *, normalize: bool = True, num_retry: int = 0
+1149:     ) -> None:
+1154:
+1155:         Args:
+1156:             data_name (`str`):
+1157:                 Register name, e.g. `"Goal_Position"`; the case does not matter.
+1158:             motor (`str`):
+1159:                 Motor name.
+1160:             value (`int | float`):
+1161:                 Value to write, normalised or raw as `normalize` says.
+1162:             normalize (`bool`, *optional*, defaults to `True`):
+1163:                 Whether a position is given in the range its calibration and norm mode define.
+1164:             num_retry (`int`, *optional*, defaults to `0`):
+1165:                 Additional attempts after a communication failure.
+1166:
+1167:         Raises:
+1168:             ConnectionError: If the motor does not answer.
+1169:             RuntimeError: If the motor refuses the write. An alarm in its status, as an
+1170:                 overload, does not raise.
+1171:         """
+1176:             int_value = self._unnormalize({id_: value})[id_]
+1177:
+1178:         try:
+1179:             status = self._connected_bus.write_register_with_error(
+1180:                 id_, data_name.lower(), int_value, retries=num_retry
+1181:             )
+1182:         except _TRANSPORT_ERRORS as e:
+1183:             raise ConnectionError(
+1184:                 f"Failed to write {int_value} to '{data_name}' of motor ID {id_} after {num_retry + 1} tries. {e}"
+1185:             ) from e
+1186:
+1190:                 f"0x{status:02x}."
+1191:             )
+1192:
+1193:     @check_if_not_connected
+1194:     def sync_read(
+1195:         self,
+1196:         data_name: str,
+1207:
+1208:         Args:
+1209:             data_name (`str`):
+1210:                 Register name, e.g. `"Present_Position"`; the case does not matter.
+1211:             motors (`str | int | Sequence[str | int]`, *optional*):
+1212:                 Motors to read, by name or id. `None` reads every motor.
+1213:             normalize (`bool`, *optional*, defaults to `True`):
+1214:                 Whether to scale positions to the range their calibration and norm mode define.
+1215:             num_retry (`int`, *optional*, defaults to `0`):
+1216:                 Additional attempts after a communication failure. A retry sends every group
+1217:                 again, those that had succeeded included; an unknown motor or register is never
+1221:             `dict[str, int | float]`: The value of each motor, by name.
+1222:
+1223:         Raises:
+1224:             ConnectionError: If a motor does not answer.
+1225:             RuntimeError: If a motor refuses the read. An alarm in a status, as an overload,
+1226:                 does not raise.
+1227:         """
+1230:         ids = [self._get_motor_id(motor) for motor in names]
+1231:
+1232:         try:
+1233:             read = self._connected_bus.sync_read_register_with_error(
+1234:                 ids, data_name.lower(), retries=num_retry
+1235:             )
+1236:         except _TRANSPORT_ERRORS as e:
+1237:             raise ConnectionError(
+1238:                 f"Failed to sync read '{data_name}' from motor IDs {ids} after {num_retry + 1} tries. {e}"
+1239:             ) from e
+1240:         if errors := [
+1250:
+1251:         return {self._id_to_name(id_): value for id_, value in ids_values.items()}
+1252:
+1253:     @check_if_not_connected
+1254:     def sync_write(
+1255:         self,
+1256:         data_name: str,
+1267:
+1268:         Args:
+1269:             data_name (`str`):
+1270:                 Register name, e.g. `"Goal_Position"`; the case does not matter.
+1271:             values (`int | float | dict[str, int | float]`):
+1272:                 One value for every motor, or a value per motor name.
+1273:             normalize (`bool`, *optional*, defaults to `True`):
+1274:                 Whether positions are given in the range their calibration and norm mode define.
+1275:             num_retry (`int`, *optional*, defaults to `0`):
+1276:                 Additional attempts after a failure of the port. A retry sends every group again.
+1277:
+1278:         Raises:
+1279:             ConnectionError: If the port fails.
+1280:         """
+1281:
+1282:         raw_ids_values = self._get_ids_values_dict(values)
+1285:             int_ids_values = self._unnormalize(raw_ids_values)
+1286:
+1287:         try:
+1288:             self._connected_bus.sync_write_register(
+1289:                 list(int_ids_values), data_name.lower(), list(int_ids_values.values()), retries=num_retry
+1290:             )
+1291:         except _TRANSPORT_ERRORS as e:
+1292:             raise ConnectionError(
+1293:                 f"Failed to sync write '{data_name}' to motor IDs {list(int_ids_values)} after "
+1294:                 f"{num_retry + 1} tries. {e}"
+1295:             ) from e

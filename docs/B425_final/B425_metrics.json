@@ -1,0 +1,358 @@
+{
+  "archives": 11,
+  "archive_crc_pass": 11,
+  "prediction_arrays": [
+    {
+      "file": "B425_02_RESULTS(1).zip",
+      "array_count": 60,
+      "prediction_count": 30,
+      "prediction_shapes": [
+        "(50, 6)"
+      ],
+      "nonfinite_arrays": 0
+    },
+    {
+      "file": "B425_03_1_RESULTS.zip",
+      "array_count": 3,
+      "prediction_count": 3,
+      "prediction_shapes": [
+        "(1, 50, 6)"
+      ],
+      "nonfinite_arrays": 0
+    },
+    {
+      "file": "B425_03_2_RESULTS.zip",
+      "array_count": 2,
+      "prediction_count": 2,
+      "prediction_shapes": [
+        "(1, 50, 6)"
+      ],
+      "nonfinite_arrays": 0
+    },
+    {
+      "file": "B425_03_3_RESULTS.zip",
+      "array_count": 18,
+      "prediction_count": 18,
+      "prediction_shapes": [
+        "(1, 50, 6)"
+      ],
+      "nonfinite_arrays": 0
+    },
+    {
+      "file": "B425_03_4_RESULTS.zip",
+      "array_count": 24,
+      "prediction_count": 24,
+      "prediction_shapes": [
+        "(1, 50, 6)"
+      ],
+      "nonfinite_arrays": 0
+    },
+    {
+      "file": "B425_03_5_RESULTS.zip",
+      "array_count": 15,
+      "prediction_count": 15,
+      "prediction_shapes": [
+        "(50, 6)"
+      ],
+      "nonfinite_arrays": 0
+    }
+  ],
+  "total_recorded_prediction_chunks": 92,
+  "offline": {
+    "predictions": 30,
+    "mean_ms": 209.30229380046512,
+    "peak_allocated_gib": 1.1867070198059082,
+    "peak_reserved_gib": 1.2421875,
+    "language_mae": {
+      "repeat": 0.0,
+      "reverse": 0.5230256269375483,
+      "pick": 2.8149230082829795,
+      "paraphrase": 0.669641450047493
+    },
+    "max_adjacent_jump": 15.333793640136719,
+    "max_first_gap": 35.92567825317383,
+    "outside_components": 153,
+    "postprocess_error": 0.0
+  },
+  "historical_mae": {
+    "overall_base_mae": 34.42272982281493,
+    "overall_finetuned_mae": 7.250822733207295,
+    "overall_improvement_percent": 78.93594502664473,
+    "independent_evaluation_verified": false,
+    "task_success_verified": false
+  },
+  "mapping": {
+    "frames": 26923,
+    "roundtrip_max_error": {
+      "action": 1.4210854715202004e-14,
+      "observation.state": 1.4210854715202004e-14
+    },
+    "outside_current_intersection": {
+      "action": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "observation.state": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "joint_names": [
+      "shoulder_pan",
+      "shoulder_lift",
+      "elbow_flex",
+      "wrist_flex",
+      "wrist_roll",
+      "gripper"
+    ],
+    "lo": [
+      -1.91986,
+      -1.7453293,
+      -1.69,
+      -1.728451343,
+      -2.7438473,
+      -0.17453
+    ],
+    "hi": [
+      1.91986,
+      1.7453293,
+      1.69,
+      1.728451343,
+      2.7438473,
+      1.7453292
+    ],
+    "gripper_gap_m": [
+      0.004125555556961561,
+      0.017677740463712063,
+      0.032803383845523615,
+      0.04774558809760732,
+      0.06228172926867285,
+      0.0762588347972813,
+      0.08954147269775911,
+      0.10200434552190793,
+      0.11353115789985661,
+      0.12401489844003152,
+      0.1333585014126627
+    ],
+    "gripper_endpoint_increases": true,
+    "gripper_monotonic": true
+  },
+  "dynamic_comparison": {
+    "passes": 6,
+    "mode_pass_counts": {
+      "grip_assisted": 3,
+      "proportional_assisted": 3
+    },
+    "predictions": 24,
+    "accepted_actions": 72,
+    "committed_steps": 960,
+    "rejected_actions": 0,
+    "height_changes_mm": {
+      "grip_assisted_original": -2.7047835107552043,
+      "grip_assisted_reverse": -2.7047835107552043,
+      "grip_assisted_paraphrase": -0.7237362189582985,
+      "proportional_assisted_original": -1.7369742485253,
+      "proportional_assisted_reverse": -1.746825063635521,
+      "proportional_assisted_paraphrase": -1.6218275079082842
+    },
+    "language_execution_comparison": {
+      "grip_assisted_reverse": {
+        "common_actions": 12,
+        "lengths": [
+          12,
+          12
+        ],
+        "max_abs_rad": 0.0,
+        "identical_common_actions": true
+      },
+      "grip_assisted_paraphrase": {
+        "common_actions": 12,
+        "lengths": [
+          12,
+          12
+        ],
+        "max_abs_rad": 0.008000000000000007,
+        "identical_common_actions": false
+      },
+      "proportional_assisted_reverse": {
+        "common_actions": 12,
+        "lengths": [
+          12,
+          12
+        ],
+        "max_abs_rad": 9.252118662872455e-05,
+        "identical_common_actions": false
+      },
+      "proportional_assisted_paraphrase": {
+        "common_actions": 12,
+        "lengths": [
+          12,
+          12
+        ],
+        "max_abs_rad": 0.00033585013042858325,
+        "identical_common_actions": false
+      }
+    },
+    "direction_cosine": {
+      "grip_assisted": 0.6949668992548872,
+      "proportional_assisted": 1.0
+    }
+  },
+  "fk_ood": {
+    "points": 1200,
+    "positive": 0,
+    "min_mm": -194.8909074130087,
+    "max_mm": -46.95215556816244,
+    "mean_direction_cosine_component": 0.6847410568231899,
+    "mean_direction_cosine_proportional": 1.0
+  },
+  "paired": {
+    "real": {
+      "positive": 145,
+      "valid": 145
+    },
+    "real_repeat": {
+      "positive": 145,
+      "valid": 145
+    },
+    "sim_both": {
+      "positive": 142,
+      "valid": 150
+    },
+    "sim_front": {
+      "positive": 144,
+      "valid": 150
+    },
+    "sim_wrist": {
+      "positive": 145,
+      "valid": 147
+    }
+  },
+  "history_subset": {
+    "cases": 6,
+    "sampled": 2971,
+    "rejections": {
+      "linear_speed": 2971,
+      "angular_speed": 2769,
+      "absolute_tilt": 1018,
+      "unsupported": 6
+    },
+    "best_rms": 3.9782608514031987
+  },
+  "pi05": {
+    "path": "<local_model_directory>/pi05_base/model.safetensors",
+    "loaded": false,
+    "inference": false,
+    "status": "DEFERRED_RESOURCE_RISK",
+    "file_bytes": 14467165872,
+    "header_size_match": true,
+    "tensors": 812,
+    "dtype_counts": {
+      "F32": 812
+    },
+    "dtype_bytes": {
+      "F32": 14467030080
+    },
+    "config": {
+      "type": "pi05",
+      "n_obs_steps": 1,
+      "input_features": {
+        "observation.images.base_0_rgb": {
+          "type": "VISUAL",
+          "shape": [
+            3,
+            224,
+            224
+          ]
+        },
+        "observation.images.left_wrist_0_rgb": {
+          "type": "VISUAL",
+          "shape": [
+            3,
+            224,
+            224
+          ]
+        },
+        "observation.images.right_wrist_0_rgb": {
+          "type": "VISUAL",
+          "shape": [
+            3,
+            224,
+            224
+          ]
+        },
+        "observation.state": {
+          "type": "STATE",
+          "shape": [
+            32
+          ]
+        }
+      },
+      "output_features": {
+        "action": {
+          "type": "ACTION",
+          "shape": [
+            32
+          ]
+        }
+      },
+      "device": "mps",
+      "use_amp": false,
+      "push_to_hub": true,
+      "repo_id": null,
+      "private": null,
+      "tags": null,
+      "license": null,
+      "paligemma_variant": "gemma_2b",
+      "action_expert_variant": "gemma_300m",
+      "dtype": "float32",
+      "chunk_size": 50,
+      "n_action_steps": 50,
+      "max_action_dim": 32,
+      "max_state_dim": 32,
+      "num_inference_steps": 10,
+      "time_sampling_beta_alpha": 1.5,
+      "time_sampling_beta_beta": 1.0,
+      "min_period": 0.004,
+      "max_period": 4.0,
+      "image_resolution": [
+        224,
+        224
+      ],
+      "gradient_checkpointing": false,
+      "compile_model": false,
+      "compile_mode": "max-autotune",
+      "optimizer_lr": 2.5e-05,
+      "optimizer_betas": [
+        0.9,
+        0.95
+      ],
+      "optimizer_eps": 1e-08,
+      "optimizer_weight_decay": 0.01,
+      "optimizer_grad_clip_norm": 1.0,
+      "scheduler_warmup_steps": 1000,
+      "scheduler_decay_steps": 30000,
+      "scheduler_decay_lr": 2.5e-06,
+      "tokenizer_max_length": 200
+    },
+    "files": [
+      ".cache",
+      ".eval_results",
+      ".gitattributes",
+      "config.json",
+      "model.safetensors",
+      "policy_postprocessor.json",
+      "policy_preprocessor.json",
+      "README.md"
+    ]
+  },
+  "verdict": "EVIDENCE_AUDIT_PASS_WITH_LIMITATIONS"
+}

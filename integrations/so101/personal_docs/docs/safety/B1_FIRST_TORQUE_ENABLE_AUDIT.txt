@@ -1,0 +1,51 @@
+SO101 B1 FIRST TORQUE ENABLE AUDIT
+STATIC SOURCE REVIEW ONLY
+HARDWARE AUTHORIZATION DISABLED
+NO MOTOR ENABLE
+
+======================================================================
+FILE: src/lerobot/robots/so_follower/so_follower.py
+======================================================================
+ 107:     def is_connected(self) -> bool:
+ 108:         return self.bus.is_connected and all(cam.is_connected for cam in self.cameras.values())
+ 111:     def connect(self, calibrate: bool = True) -> None:
+ 112:         """
+ 113:         We assume that at connection time, arm is in a rest position,
+ 114:         and torque can be safely disabled to run calibration.
+ 115:         """
+ 116:
+ 117:         self.bus.connect()
+ 118:         if not self.is_calibrated and calibrate:
+ 119:             logger.info(
+ 120:                 "Mismatch between calibration values in the motor and the calibration file or no calibration file found"
+ 121:             )
+ 122:             self.calibrate()
+ 123:
+ 124:         for cam in self.cameras.values():
+ 125:             cam.connect()
+ 126:
+ 127:         self.configure()
+ 128:         logger.info(f"{self} connected.")
+ 145:     def configure(self) -> None:
+ 146:         with self.bus.torque_disabled():
+ 147:             self.bus.configure_motors()
+ 148:             for motor in self.bus.motors:
+ 149:                 self.bus.set_operating_mode("position", motor)
+ 150:                 self.bus.write("P_Coefficient", motor, self.config.position_p_coefficient)
+ 151:                 self.bus.write("I_Coefficient", motor, self.config.position_i_coefficient)
+ 152:                 self.bus.write("D_Coefficient", motor, self.config.position_d_coefficient)
+ 153:
+ 154:                 if motor == "gripper":
+ 155:                     self.bus.write("Max_Torque_Limit", motor, 500)  # 50% of max torque to avoid burnout
+ 156:                     self.bus.write("Protection_Current", motor, 250)  # 50% of max current to avoid burnout
+ 157:                     self.bus.write("Overload_Torque", motor, 25)  # 25% torque when overloaded
+ 216:     def disconnect(self):
+ 217:         self.bus.disconnect(self.config.disable_torque_on_disconnect)
+ 218:         for cam in self.cameras.values():
+ 219:             cam.disconnect()
+ 220:
+ 221:         logger.info(f"{self} disconnected.")
+
+======================================================================
+FILE: src/lerobot/motors/feetech/feetech.py
+======================================================================
