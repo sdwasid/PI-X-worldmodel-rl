@@ -1,0 +1,20 @@
+{
+  "cases": 72,
+  "geometry_pass": 68,
+  "placement_pass": 59,
+  "replay_pass": 59,
+  "unique_trace_sha256": 31,
+  "steps": 53898,
+  "violations": 0,
+  "max_state_error": 0.0,
+  "max_object_error_m": 0.0,
+  "max_tracking_deg": 0.5207258313707991,
+  "max_held_slip_mm": 2.502318469685583,
+  "max_final_force_N": 0.049009115993711175,
+  "max_final_speed_m_s": 0.00012673872108624875,
+  "max_final_angular_rad_s": 0.002404010100487868,
+  "min_stable_steps": 40,
+  "elapsed_seconds": 44.701,
+  "elapsed_min": 0.332,
+  "elapsed_max": 1.268
+}
