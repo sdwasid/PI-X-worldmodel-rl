@@ -1,0 +1,885 @@
+diff --git a/src/lerobot/rl/joint_observations_processor.py b/src/lerobot/rl/joint_observations_processor.py
+index dc677e26..806b38f9 100644
+--- a/src/lerobot/rl/joint_observations_processor.py
++++ b/src/lerobot/rl/joint_observations_processor.py
+@@ -163,9 +163,17 @@ class MotorCurrentProcessorStep(ObservationProcessorStep):
+         if self.robot is None:
+             raise ValueError("Robot is not set")
+ 
+-        present_current_dict = self.robot.bus.sync_read("Present_Current")  # type: ignore[attr-defined]
++        present_current_dict = self.robot.read_motor_currents()
++        motor_names = self.robot.motor_names
++
++        if not motor_names:
++            raise RuntimeError("Robot motor metadata unavailable")
++
++        if any(name not in present_current_dict for name in motor_names):
++            raise RuntimeError("Incomplete motor current feedback")
++
+         motor_currents = torch.tensor(
+-            [present_current_dict[name] for name in self.robot.bus.motors],  # type: ignore[attr-defined]
++            [present_current_dict[name] for name in motor_names],
+             dtype=torch.float32,
+         ).unsqueeze(0)
+ 
+@@ -199,9 +207,7 @@ class MotorCurrentProcessorStep(ObservationProcessorStep):
+         if OBS_STATE in features[PipelineFeatureType.OBSERVATION] and self.robot is not None:
+             original_feature = features[PipelineFeatureType.OBSERVATION][OBS_STATE]
+             # Add motor current dimensions to the original state shape
+-            num_motors = 0
+-            if hasattr(self.robot, "bus") and hasattr(self.robot.bus, "motors"):  # type: ignore[attr-defined]
+-                num_motors = len(self.robot.bus.motors)  # type: ignore[attr-defined]
++            num_motors = len(self.robot.motor_names)
+ 
+             if num_motors > 0:
+                 new_shape = (original_feature.shape[0] + num_motors,) + original_feature.shape[1:]
+diff --git a/src/lerobot/rollout/context.py b/src/lerobot/rollout/context.py
+index 5058b7c9..2b2f4a6a 100644
+--- a/src/lerobot/rollout/context.py
++++ b/src/lerobot/rollout/context.py
+@@ -316,14 +316,36 @@ def _resolve_robot_processors(
+     return ProcessorContext(teleop_action, robot_action, robot_observation)
+ 
+ 
+-def _disconnect_setup_hardware(robot: Robot, teleop: Teleoperator | None) -> None:
+-    """Release each connected device without masking the original setup failure."""
+-    for name, resource in (("teleoperator", teleop), ("robot", robot)):
++def _disconnect_setup_hardware(
++    wrapper: ThreadSafeRobot, teleop: Teleoperator | None
++) -> None:
++    """Release setup devices through the shared robot I/O wrapper."""
++    for name, resource in (("teleoperator", teleop), ("robot", wrapper)):
+         try:
+-            if resource is not None and resource.is_connected:
++            if resource is None:
++                continue
++
++            # SO100/SO101 disconnect is explicitly idempotent:
++            # it checks each camera thread and motor-bus state independently.
++            # Retry cleanup even when aggregate is_connected is False.
++            robot_kind = getattr(
++                getattr(resource, "config", None),
++                "type",
++                getattr(resource, "robot_type", None),
++            )
++
++            if (
++                name == "robot"
++                and robot_kind in {"so100_follower", "so101_follower"}
++            ):
+                 resource.disconnect()
++            elif resource.is_connected:
++                resource.disconnect()
++
+         except Exception:
+-            logger.exception("Could not close %s after rollout setup failed", name)
++            logger.exception(
++                "Could not close %s after rollout setup failed", name
++            )
+ 
+ 
+ def _prepare_rollout_devices(
+@@ -342,11 +364,10 @@ def _prepare_rollout_devices(
+ 
+ def _connect_rollout_hardware(wrapper: ThreadSafeRobot, teleop: Teleoperator | None) -> HardwareContext:
+     """Connect prepared devices and capture the robot's initial position."""
+-    robot = wrapper.inner
+     try:
+         logger.info("Connecting robot (%s)...", wrapper.robot_type)
+-        robot.connect()
+-        logger.info("Robot connected: %s", robot.name)
++        wrapper.connect()
++        logger.info("Robot connected: %s", wrapper.name)
+         initial_obs = wrapper.get_observation()
+         initial_position = {key: value for key, value in initial_obs.items() if key.endswith(".pos")}
+         logger.info("Captured initial robot position (%d keys)", len(initial_position))
+@@ -356,7 +377,7 @@ def _connect_rollout_hardware(wrapper: ThreadSafeRobot, teleop: Teleoperator | N
+             logger.info("Teleoperator connected")
+         return HardwareContext(wrapper, teleop, initial_position)
+     except BaseException:
+-        _disconnect_setup_hardware(robot, teleop)
++        _disconnect_setup_hardware(wrapper, teleop)
+         raise
+ 
+ 
+@@ -518,7 +539,7 @@ def build_rollout_context(
+         teleop_action_processor, robot_action_processor, robot_observation_processor
+     )
+     robot_wrapper, teleop = _prepare_rollout_devices(cfg)
+-    robot = robot_wrapper.inner
++    robot = robot_wrapper
+     dataset: LeRobotDataset | None = None
+     hardware: HardwareContext | None = None
+ 
+@@ -746,7 +767,7 @@ def build_remote_rollout_context(
+         )
+         wrapper, teleop = _prepare_rollout_devices(cfg, require_hold=True)
+         hardware = _connect_rollout_hardware(wrapper, teleop)
+-        robot = wrapper.inner
++        robot = wrapper
+ 
+         observation_hw: dict[str, type | tuple] = {
+             key: value
+@@ -826,5 +847,5 @@ def build_remote_rollout_context(
+         except Exception:
+             logger.exception("Could not close remote client after rollout setup failed")
+         if hardware is not None:
+-            _disconnect_setup_hardware(hardware.robot_wrapper.inner, hardware.teleop)
++            _disconnect_setup_hardware(hardware.robot_wrapper, hardware.teleop)
+         raise
+diff --git a/src/lerobot/rollout/robot_wrapper.py b/src/lerobot/rollout/robot_wrapper.py
+index 25bb62cc..e7c9e6b9 100644
+--- a/src/lerobot/rollout/robot_wrapper.py
++++ b/src/lerobot/rollout/robot_wrapper.py
+@@ -44,6 +44,33 @@ class ThreadSafeRobot:
+         self._observation_time: float | None = None
+         self._hardware_failure: str | None = None
+ 
++    @property
++    def _robot_model(self) -> str:
++        """Resolve concrete SO follower model from configuration."""
++        config = getattr(self._robot, "config", None)
++        configured_type = getattr(config, "type", None)
++
++        if isinstance(configured_type, str) and configured_type:
++            return configured_type
++
++        return getattr(self._robot, "robot_type", "") or ""
++
++    @property
++    def _is_so_follower(self) -> bool:
++        """Identify SO followers, including generic SOFollower instances."""
++        model = self._robot_model
++        generic_type = getattr(self._robot, "robot_type", None)
++
++        return (
++            model in {"so100_follower", "so101_follower"}
++            or generic_type == "so_follower"
++            or (
++                isinstance(model, str)
++                and model.startswith("so")
++                and model.endswith("_follower")
++            )
++        )
++
+     # -- Lock-protected I/O --------------------------------------------------
+ 
+     def get_observation(self) -> dict[str, Any]:
+@@ -58,6 +85,63 @@ class ThreadSafeRobot:
+             self._observation_time = sampled_at
+             return observation
+ 
++
++    @property
++    def motor_names(self) -> tuple[str, ...]:
++        """Return immutable motor names without exposing the motor bus."""
++        bus = getattr(self._robot, "bus", None)
++
++        if bus is None:
++            return ()
++
++        motors = getattr(bus, "motors", None)
++
++        if motors is None:
++            return ()
++
++        return tuple(motors.keys())
++
++    def read_motor_currents(self) -> dict[str, float]:
++        """Read motor currents under the shared hardware I/O lock."""
++        with self._lock:
++            if self._hardware_failure is not None:
++                raise RuntimeError(
++                    f"Hardware failure latched: {self._hardware_failure}"
++                )
++
++            try:
++                bus = getattr(self._robot, "bus", None)
++
++                if bus is None:
++                    raise RuntimeError("Robot motor bus unavailable")
++
++                raw = bus.sync_read("Present_Current")
++
++                result = {}
++
++                for name in bus.motors:
++                    if name not in raw:
++                        raise RuntimeError(
++                            f"Missing motor current feedback: {name}"
++                        )
++
++                    value = float(raw[name])
++
++                    if not math.isfinite(value):
++                        raise RuntimeError(
++                            f"Non-finite motor current: {name}"
++                        )
++
++                    result[name] = value
++
++                return result
++
++            except Exception as exc:
++                self._record_hardware_failure(
++                    "read_motor_currents", exc
++                )
++                raise
++
+     @property
+     def observation_time(self) -> float | None:
+         """Client monotonic sample bound for the last read, before hardware/camera waits."""
+@@ -73,9 +157,14 @@ class ThreadSafeRobot:
+ 
+         robot = self._robot
+ 
+-        if getattr(robot, "robot_type", None) not in {"so100_follower", "so101_follower"}:
++        if not self._is_so_follower:
+             return
+ 
++        if self._robot_model not in {"so100_follower", "so101_follower"}:
++            raise RuntimeError(
++                f"Unsupported SO follower model: {self._robot_model}"
++            )
++
+         config = getattr(robot, "config", None)
+ 
+         if config is None or getattr(config, "use_degrees", None) is not True:
+@@ -123,7 +212,7 @@ class ThreadSafeRobot:
+         # SO101_UNIFIED_DISPATCH_GATE_V1
+         from lerobot.rollout.hardware_gate import send_action_checked_with_approval
+ 
+-        if getattr(self._robot, "robot_type", None) in {"so100_follower", "so101_follower"}:
++        if self._is_so_follower:
+             # Authorization is checked before entering checked dispatch.
+             return send_action_checked_with_approval(
+                 self, action
+@@ -192,7 +281,7 @@ class ThreadSafeRobot:
+         """
+         from os import environ
+         with self._lock:
+-            if getattr(self._robot, "robot_type", None) in {"so100_follower", "so101_follower"} and environ.get("SO101_HARDWARE_APPROVED") != "1":
++            if self._is_so_follower and environ.get("SO101_HARDWARE_APPROVED") != "1":
+                 raise RuntimeError("SO101 safety gate: hardware dispatch disabled")
+             if self._hardware_failure is not None:
+                 raise RuntimeError(f"Hardware failure latched: {self._hardware_failure}")
+@@ -200,9 +289,7 @@ class ThreadSafeRobot:
+             if not self._position_hold_enabled:
+                 raise RuntimeError("Local hold was not configured for this robot")
+ 
+-            if getattr(self._robot, "robot_type", None) in {
+-                "so100_follower", "so101_follower"
+-            }:
++            if self._is_so_follower:
+                 self._check_gripper_feedback_locked()
+ 
+             gripper_guard = getattr(self, "_gripper_safety_guard", None)
+@@ -240,10 +327,12 @@ class ThreadSafeRobot:
+ 
+         robot = self._robot
+ 
+-        if getattr(robot, "robot_type", None) not in {
++        if self._robot_model not in {
+             "so100_follower", "so101_follower"
+         }:
+-            raise RuntimeError("Checked dispatch supports SO101 follower only")
++            raise RuntimeError(
++                f"Checked dispatch does not support model: {self._robot_model}"
++            )
+ 
+         if not hasattr(robot, "bus"):
+             raise RuntimeError("Robot motor bus unavailable")
+@@ -279,6 +368,15 @@ class ThreadSafeRobot:
+ 
+             feedback = parse_sts3215_feedback(raw_feedback)
+ 
++            # B421: unknown nonzero hardware status is
++            # unsafe until its bit semantics are verified.
++            if feedback.status_raw != 0:
++                raise ValueError(
++                    "Nonzero gripper hardware status: "
++                    f"0x{feedback.status_raw:02X}"
++                )
++
++
+             status = GripperStatus(
+                 load=feedback.load_value,
+                 current=feedback.current_raw,
+@@ -370,3 +468,33 @@ class ThreadSafeRobot:
+     def inner(self) -> Robot:
+         """Access the underlying robot (e.g. for connect/disconnect)."""
+         return self._robot
++
++    @property
++    def config(self):
++        return self._robot.config
++
++    @property
++    def calibration(self):
++        return self._robot.calibration
++
++    @property
++    def bus(self):
++        return self._robot.bus
++
++    def connect(self, *args, **kwargs):
++        """Serialize robot connection with all other hardware I/O."""
++        with self._lock:
++            try:
++                return self._robot.connect(*args, **kwargs)
++            except Exception as exc:
++                self._record_hardware_failure("connect", exc)
++                raise
++
++    def disconnect(self, *args, **kwargs):
++        """Serialize robot disconnection; always allow cleanup attempts."""
++        with self._lock:
++            try:
++                return self._robot.disconnect(*args, **kwargs)
++            except Exception as exc:
++                self._record_hardware_failure("disconnect", exc)
++                raise
+diff --git a/src/lerobot/rollout/strategies/core.py b/src/lerobot/rollout/strategies/core.py
+index 116eefdd..7bd066bb 100644
+--- a/src/lerobot/rollout/strategies/core.py
++++ b/src/lerobot/rollout/strategies/core.py
+@@ -287,7 +287,7 @@ class RolloutStrategy(abc.ABC):
+                         logger.exception("Fault hold failed; skipping further shutdown movement")
+                 self._engine.stop()
+         finally:
+-            robot = wrapper.inner
++            robot = wrapper
+             try:
+                 if robot.is_connected:
+                     try:
+@@ -312,7 +312,7 @@ class RolloutStrategy(abc.ABC):
+                             "a prior hold command does not guarantee pose retention after disconnect",
+                             torque_setting,
+                         )
+-                        robot.disconnect()
++                        wrapper.disconnect()
+             finally:
+                 teleop = hw.teleop
+                 if teleop is not None and teleop.is_connected:
+diff --git a/src/lerobot/scripts/lerobot_find_joint_limits.py b/src/lerobot/scripts/lerobot_find_joint_limits.py
+index c96eb5d5..c0820ba8 100644
+--- a/src/lerobot/scripts/lerobot_find_joint_limits.py
++++ b/src/lerobot/scripts/lerobot_find_joint_limits.py
+@@ -91,16 +91,24 @@ class FindJointLimitsConfig:
+     control_loop_fps: int = 30
+ 
+ 
+-from lerobot.rollout.hardware_gate import send_action_checked_with_approval
++from lerobot.rollout.robot_wrapper import ThreadSafeRobot
+ 
+ @draccus.wrap()
+ def find_joint_and_ee_bounds(cfg: FindJointLimitsConfig) -> None:
+     teleop = make_teleoperator_from_config(cfg.teleop)
+     robot = make_robot_from_config(cfg.robot)
++    safe_robot = ThreadSafeRobot(robot)
+ 
+     print(f"Connecting to robot: {cfg.robot.type}...")
+     teleop.connect()
+-    robot.connect()
++    try:
++        safe_robot.connect()
++    except BaseException:
++        try:
++            safe_robot.disconnect()
++        finally:
++            teleop.disconnect()
++        raise
+     print("Devices connected.")
+ 
+     # Initialize Kinematics
+@@ -109,8 +117,10 @@ def find_joint_and_ee_bounds(cfg: FindJointLimitsConfig) -> None:
+     except Exception as e:
+         print(f"Error initializing kinematics: {e}")
+         print("Ensure URDF path and target frame name are correct.")
+-        robot.disconnect()
+-        teleop.disconnect()
++        try:
++            safe_robot.disconnect()
++        finally:
++            teleop.disconnect()
+         return
+ 
+     # Initialize variables
+@@ -134,10 +144,10 @@ def find_joint_and_ee_bounds(cfg: FindJointLimitsConfig) -> None:
+ 
+             # 1. Teleoperation Control Loop
+             action = teleop.get_action()
+-            send_action_checked_with_approval(robot, action)
++            safe_robot.send_action(action)
+ 
+             # 2. Read Observations
+-            observation = robot.get_observation()
++            observation = safe_robot.get_observation()
+             motor_names = robot.bus.motors  # type: ignore[attr-defined]  # single-bus robots only
+             joint_positions = np.array([observation[f"{key}.pos"] for key in motor_names])
+ 
+@@ -195,8 +205,10 @@ def find_joint_and_ee_bounds(cfg: FindJointLimitsConfig) -> None:
+     finally:
+         # Safety: Disconnect devices
+         print("\nDisconnecting devices...")
+-        robot.disconnect()
+-        teleop.disconnect()
++        try:
++            safe_robot.disconnect()
++        finally:
++            teleop.disconnect()
+ 
+     # Results Output
+     if max_pos is not None:
+diff --git a/src/lerobot/scripts/lerobot_record.py b/src/lerobot/scripts/lerobot_record.py
+index d9026864..0f8d0be9 100644
+--- a/src/lerobot/scripts/lerobot_record.py
++++ b/src/lerobot/scripts/lerobot_record.py
+@@ -94,7 +94,7 @@ import time
+ from dataclasses import asdict, dataclass
+ from pprint import pformat
+ 
+-from lerobot.rollout.hardware_gate import send_action_checked_with_approval
++from lerobot.rollout.robot_wrapper import ThreadSafeRobot
+ from lerobot.cameras import CameraConfig  # noqa: F401
+ from lerobot.cameras.opencv import OpenCVCameraConfig  # noqa: F401
+ from lerobot.cameras.reachy2_camera import Reachy2CameraConfig  # noqa: F401
+@@ -360,7 +360,7 @@ def record_loop(
+             # Action can eventually be clipped using `max_relative_target`,
+             # so action actually sent is saved in the dataset. action = postprocessor.process(action)
+             # TODO(steven, pepijn, adil): we should use a pipeline step to clip the action, so the sent action is the action that we input to the robot.
+-            _sent_action = send_action_checked_with_approval(robot, robot_action_to_send)
++            _sent_action = robot.send_action(robot_action_to_send)
+ 
+         # Write to dataset
+         if dataset is not None:
+@@ -403,6 +403,7 @@ def record(
+     )
+ 
+     robot = make_robot_from_config(cfg.robot)
++    safe_robot = ThreadSafeRobot(robot)
+     teleop = make_teleoperator_from_config(cfg.teleop) if cfg.teleop is not None else None
+ 
+     # Fall back to identity pipelines when the caller doesn't supply processors.
+@@ -488,7 +489,7 @@ def record(
+         # tripping a firmware watchdog) during teleop init. Matches lerobot_teleoperate.py.
+         if teleop is not None:
+             teleop.connect()
+-        robot.connect()
++        safe_robot.connect()
+ 
+         listener, events = init_keyboard_listener()
+ 
+@@ -503,7 +504,7 @@ def record(
+                 episode_index = dataset.num_episodes
+                 log_say(f"Recording episode {episode_index}", cfg.play_sounds)
+                 record_loop(
+-                    robot=robot,
++                    robot=safe_robot,
+                     events=events,
+                     fps=cfg.dataset.fps,
+                     teleop_action_processor=teleop_action_processor,
+@@ -528,7 +529,7 @@ def record(
+                     log_say("Reset the environment", cfg.play_sounds)
+ 
+                     record_loop(
+-                        robot=robot,
++                        robot=safe_robot,
+                         events=events,
+                         fps=cfg.dataset.fps,
+                         teleop_action_processor=teleop_action_processor,
+@@ -570,8 +571,11 @@ def record(
+         if dataset:
+             dataset.finalize()
+ 
+-        if robot.is_connected:
+-            robot.disconnect()
++        if (
++            safe_robot.is_connected
++            or safe_robot.robot_type in {"so100_follower", "so101_follower"}
++        ):
++            safe_robot.disconnect()
+         if teleop and teleop.is_connected:
+             teleop.disconnect()
+ 
+diff --git a/src/lerobot/scripts/lerobot_replay.py b/src/lerobot/scripts/lerobot_replay.py
+index 6f2ddd0f..c91a89c9 100644
+--- a/src/lerobot/scripts/lerobot_replay.py
++++ b/src/lerobot/scripts/lerobot_replay.py
+@@ -76,7 +76,7 @@ from lerobot.utils.utils import (
+     init_logging,
+     log_say,
+ )
+-from lerobot.rollout.hardware_gate import send_action_checked_with_approval
++from lerobot.rollout.robot_wrapper import ThreadSafeRobot
+ 
+ 
+ @dataclass
+@@ -107,11 +107,11 @@ def replay(cfg: ReplayConfig):
+     robot_action_processor = make_default_robot_action_processor()
+ 
+     robot = make_robot_from_config(cfg.robot)
++    safe_robot = ThreadSafeRobot(robot)
+     dataset = LeRobotDataset(cfg.dataset.repo_id, root=cfg.dataset.root, episodes=[cfg.dataset.episode])
+ 
+     actions = dataset.select_columns(ACTION)
+ 
+-    robot.connect()
+ 
+     # Replay must hit the dataset's own frame rate, or the trajectory plays back at the
+     # wrong speed.  It writes nothing, so a missed deadline is a control-stability
+@@ -119,6 +119,7 @@ def replay(cfg: ReplayConfig):
+     timer = CycleTimer(dataset.fps, records_data=False)
+ 
+     try:
++        safe_robot.connect()
+         log_say("Replaying episode", cfg.play_sounds, blocking=True)
+         for idx in range(dataset.num_frames):
+             timer.tick()
+@@ -130,16 +131,20 @@ def replay(cfg: ReplayConfig):
+                     action[name] = action_array[i]
+ 
+             with timer.section("observe"):
+-                robot_obs = robot.get_observation()
++                robot_obs = safe_robot.get_observation()
+ 
+             with timer.section("send"):
+                 processed_action = robot_action_processor((action, robot_obs))
+-                _ = send_action_checked_with_approval(robot, processed_action)
++                _ = safe_robot.send_action(processed_action)
+ 
+             timer.wait()
+     finally:
+         timer.log_run_summary()
+-        robot.disconnect()
++        if (
++            safe_robot.is_connected
++            or safe_robot.robot_type in {"so100_follower", "so101_follower"}
++        ):
++            safe_robot.disconnect()
+ 
+ 
+ def main():
+diff --git a/src/lerobot/scripts/lerobot_teleoperate.py b/src/lerobot/scripts/lerobot_teleoperate.py
+index 87da1bb4..f8242e63 100644
+--- a/src/lerobot/scripts/lerobot_teleoperate.py
++++ b/src/lerobot/scripts/lerobot_teleoperate.py
+@@ -129,7 +129,7 @@ from lerobot.utils.visualization_utils import (
+     log_visualization_data,
+     shutdown_visualization,
+ )
+-from lerobot.rollout.hardware_gate import send_action_checked_with_approval
++from lerobot.rollout.robot_wrapper import ThreadSafeRobot
+ 
+ 
+ @dataclass
+@@ -217,7 +217,7 @@ def teleop_loop(
+ 
+             with timer.section("send"):
+                 # Send processed action to robot (robot_action_processor.to_output should return RobotAction)
+-                _ = send_action_checked_with_approval(robot, robot_action_to_send)
++                _ = robot.send_action(robot_action_to_send)
+ 
+             if display_data:
+                 with timer.section("telemetry"):
+@@ -266,15 +266,16 @@ def teleoperate(cfg: TeleoperateConfig):
+ 
+     teleop = make_teleoperator_from_config(cfg.teleop)
+     robot = make_robot_from_config(cfg.robot)
++    safe_robot = ThreadSafeRobot(robot)
+     teleop_action_processor, robot_action_processor, robot_observation_processor = make_default_processors()
+ 
+-    teleop.connect()
+-    robot.connect()
+-
+     try:
++        teleop.connect()
++        safe_robot.connect()
++
+         teleop_loop(
+             teleop=teleop,
+-            robot=robot,
++            robot=safe_robot,
+             fps=cfg.fps,
+             display_data=cfg.display_data,
+             display_mode=cfg.display_mode,
+@@ -289,8 +290,15 @@ def teleoperate(cfg: TeleoperateConfig):
+     finally:
+         if cfg.display_data:
+             shutdown_visualization(cfg.display_mode)
+-        teleop.disconnect()
+-        robot.disconnect()
++        try:
++            if (
++                safe_robot.is_connected
++                or safe_robot.robot_type in {"so100_follower", "so101_follower"}
++            ):
++                safe_robot.disconnect()
++        finally:
++            if teleop.is_connected:
++                teleop.disconnect()
+ 
+ 
+ def main():
+diff --git a/tests/policies/vla_jepa/test_action_head.py b/tests/policies/vla_jepa/test_action_head.py
+index 6ef3001f..f2fd2fd0 100644
+--- a/tests/policies/vla_jepa/test_action_head.py
++++ b/tests/policies/vla_jepa/test_action_head.py
+@@ -21,7 +21,7 @@ import torch
+ 
+ pytest.importorskip("diffusers")
+ 
+-from conftest import (
++from tests.policies.vla_jepa.conftest import (
+     ACTION_DIM,
+     ACTION_HORIZON,
+     BATCH_SIZE,
+diff --git a/tests/policies/vla_jepa/test_configuration_vla_jepa.py b/tests/policies/vla_jepa/test_configuration_vla_jepa.py
+index 55426540..abc4780f 100644
+--- a/tests/policies/vla_jepa/test_configuration_vla_jepa.py
++++ b/tests/policies/vla_jepa/test_configuration_vla_jepa.py
+@@ -18,7 +18,7 @@ from __future__ import annotations
+ 
+ import pytest
+ 
+-from conftest import ACTION_DIM, ACTION_HORIZON, IMAGE_SIZE, NUM_VIDEO_FRAMES, STATE_DIM, make_config
++from tests.policies.vla_jepa.conftest import ACTION_DIM, ACTION_HORIZON, IMAGE_SIZE, NUM_VIDEO_FRAMES, STATE_DIM, make_config
+ from lerobot.configs.types import FeatureType, PolicyFeature
+ from lerobot.policies.vla_jepa.configuration_vla_jepa import VLAJEPAConfig
+ from lerobot.utils.constants import ACTION, OBS_IMAGES, OBS_STATE
+diff --git a/tests/policies/vla_jepa/test_processor_vla_jepa.py b/tests/policies/vla_jepa/test_processor_vla_jepa.py
+index c9cbc996..e3d35ea7 100644
+--- a/tests/policies/vla_jepa/test_processor_vla_jepa.py
++++ b/tests/policies/vla_jepa/test_processor_vla_jepa.py
+@@ -36,7 +36,7 @@ import torch.nn.functional as F  # noqa: N812
+ pytest.importorskip("transformers")
+ pytest.importorskip("diffusers")
+ 
+-from conftest import (  # noqa: E402
++from tests.policies.vla_jepa.conftest import (  # noqa: E402
+     BATCH_SIZE,
+     IMAGE_SIZE,
+     make_config,
+diff --git a/tests/policies/vla_jepa/test_vla_jepa.py b/tests/policies/vla_jepa/test_vla_jepa.py
+index c09a8af4..2886c63c 100644
+--- a/tests/policies/vla_jepa/test_vla_jepa.py
++++ b/tests/policies/vla_jepa/test_vla_jepa.py
+@@ -32,7 +32,7 @@ pytestmark = pytest.mark.filterwarnings(
+     "ignore:In CPU autocast, but the target dtype is not supported:UserWarning"
+ )
+ 
+-from conftest import (  # noqa: E402
++from tests.policies.vla_jepa.conftest import (  # noqa: E402
+     ACTION_DIM,
+     ACTION_HORIZON,
+     BATCH_SIZE,
+@@ -713,7 +713,7 @@ def test_world_model_loss_feeds_causal_context_to_predictor(
+     """The flag must change what actually reaches the predictor, not just how many encoder
+     calls happen. Uses a leaky encoder so the legacy slice would be detectably variant
+     to a future-only perturbation."""
+-    from conftest import _FakeVideoEncoder
++    from tests.policies.vla_jepa.conftest import _FakeVideoEncoder
+     from lerobot.utils.constants import OBS_IMAGES
+ 
+     class _LeakyFakeVideoEncoder(_FakeVideoEncoder):
+diff --git a/tests/robots/test_so100_follower.py b/tests/robots/test_so100_follower.py
+index fc8adbe4..37aa69ce 100644
+--- a/tests/robots/test_so100_follower.py
++++ b/tests/robots/test_so100_follower.py
+@@ -187,3 +187,54 @@ def test_configure_writes_position_pid_coefficients():
+     bus_mock.write.assert_any_call("P_Coefficient", "shoulder_pan", 32)
+     bus_mock.write.assert_any_call("I_Coefficient", "shoulder_pan", 1)
+     bus_mock.write.assert_any_call("D_Coefficient", "shoulder_pan", 16)
++
++
++def test_camera_connect_failure_rolls_back_camera_and_motor_bus(follower):
++    camera = MagicMock(name="PartialCamera")
++    camera.is_connected = False
++    camera.thread = None
++    camera.connect.side_effect = RuntimeError("camera connect failed")
++
++    follower.cameras = {"wrist": camera}
++
++    with pytest.raises(RuntimeError, match="camera connect failed"):
++        follower.connect()
++
++    camera.disconnect.assert_called_once()
++    assert not follower.bus.is_connected
++
++
++def test_camera_disconnect_failure_still_closes_motor_bus(follower):
++    camera = MagicMock(name="ResidualCamera")
++    camera.is_connected = False
++    camera.thread = object()
++    camera.disconnect.side_effect = OSError("camera cleanup failed")
++
++    follower.cameras = {"wrist": camera}
++    follower.bus.connect()
++
++    with pytest.raises(OSError, match="camera cleanup failed"):
++        follower.disconnect()
++
++    camera.disconnect.assert_called_once()
++    assert not follower.bus.is_connected
++
++
++def test_wrapper_cleanup_retries_residual_camera_when_aggregate_disconnected(follower):
++    from lerobot.rollout.context import _disconnect_setup_hardware
++    from lerobot.rollout.robot_wrapper import ThreadSafeRobot
++
++    camera = MagicMock(name="ResidualCamera")
++    camera.is_connected = False
++    camera.thread = object()
++
++    follower.cameras = {"wrist": camera}
++
++    assert not follower.is_connected
++
++    wrapper = ThreadSafeRobot(follower)
++
++    _disconnect_setup_hardware(wrapper, None)
++
++    camera.disconnect.assert_called_once()
++    assert not follower.bus.is_connected
+diff --git a/tests/test_hardware_gate_authorization.py b/tests/test_hardware_gate_authorization.py
+index 3d540ef2..d8b439ab 100644
+--- a/tests/test_hardware_gate_authorization.py
++++ b/tests/test_hardware_gate_authorization.py
+@@ -37,22 +37,53 @@ def test_approved_dispatch_uses_checked_send_action(monkeypatch):
+ 
+ 
+ def test_identified_entrypoints_use_authorization_gate():
++    """Verify production entrypoints use the unified checked wrapper."""
+     from pathlib import Path
+ 
+     root = Path(__file__).resolve().parents[1]
+ 
+-    calls = {
+-        "src/lerobot/scripts/lerobot_teleoperate.py":
+-            "send_action_checked_with_approval(robot, robot_action_to_send)",
+-        "src/lerobot/scripts/lerobot_replay.py":
+-            "send_action_checked_with_approval(robot, processed_action)",
+-        "src/lerobot/teleoperators/keyboard/teleop_keyboard.py":
++    checks = {
++        "src/lerobot/scripts/lerobot_teleoperate.py": [
++            "safe_robot = ThreadSafeRobot(robot)",
++            "robot=safe_robot",
++            "robot.send_action(robot_action_to_send)",
++        ],
++        "src/lerobot/scripts/lerobot_record.py": [
++            "safe_robot = ThreadSafeRobot(robot)",
++            "robot=safe_robot",
++            "robot.send_action(robot_action_to_send)",
++        ],
++        "src/lerobot/scripts/lerobot_replay.py": [
++            "safe_robot = ThreadSafeRobot(robot)",
++            "safe_robot.send_action(processed_action)",
++        ],
++        "src/lerobot/scripts/lerobot_find_joint_limits.py": [
++            "safe_robot = ThreadSafeRobot(robot)",
++            "safe_robot.send_action(action)",
++        ],
++        "src/lerobot/teleoperators/keyboard/teleop_keyboard.py": [
+             "send_action_checked_with_approval(robot, action)",
++        ],
++        "src/lerobot/rollout/robot_wrapper.py": [
++            "send_action_checked_with_approval(",
++            "def send_action_checked(self, action):",
++        ],
++        "src/lerobot/rollout/hardware_gate.py": [
++            'environ.get("SO101_HARDWARE_APPROVED") != "1"',
++            "return dispatch(action)",
++        ],
+     }
+ 
+-    for filename, expected in calls.items():
+-        source = (root / filename).read_text(encoding="utf-8")
+-        assert expected in source, f"安全门未接入：{filename}"
++    for filename, expected_items in checks.items():
++        text = (root / filename).read_text(encoding="utf-8")
++
++        for expected in expected_items:
++            assert expected in text, (
++                f"安全链路检查失败：{filename}\n"
++                f"缺少：{expected}"
++            )
++
++    print("PASS: all seven safety source checks")
+ 
+ 
+ 
+diff --git a/tests/test_robot_wrapper_gripper_feedback.py b/tests/test_robot_wrapper_gripper_feedback.py
+index dd415958..cae5c88b 100644
+--- a/tests/test_robot_wrapper_gripper_feedback.py
++++ b/tests/test_robot_wrapper_gripper_feedback.py
+@@ -253,3 +253,70 @@ def test_dispatch_failure_latch_blocks_hold(
+     assert len(robot.sent_actions) == previous_attempts
+     assert len(robot.bus.calls) == previous_reads
+     assert wrapper._gripper_safety_guard.fault_latched
++
++
++# B291: concrete SO follower model routing tests
++
++def test_b291_so101_model_from_config(normal_feedback):
++    from types import SimpleNamespace
++
++    wrapper, robot = make_wrapper(normal_feedback)
++    robot.robot_type = "so_follower"
++    robot.config = SimpleNamespace(type="so101_follower")
++
++    assert wrapper._robot_model == "so101_follower"
++    assert wrapper._is_so_follower is True
++
++
++def test_b291_so100_model_from_config(normal_feedback):
++    from types import SimpleNamespace
++
++    wrapper, robot = make_wrapper(normal_feedback)
++    robot.robot_type = "so_follower"
++    robot.config = SimpleNamespace(type="so100_follower")
++
++    assert wrapper._robot_model == "so100_follower"
++    assert wrapper._is_so_follower is True
++
++
++def test_b291_unknown_so_follower_rejected_before_dispatch(
++    normal_feedback, monkeypatch
++):
++    from types import SimpleNamespace
++
++    monkeypatch.setenv("SO101_HARDWARE_APPROVED", "1")
++
++    wrapper, robot = make_wrapper(normal_feedback)
++    robot.robot_type = "so_follower"
++    robot.config = SimpleNamespace(type="so999_follower")
++
++    with pytest.raises(RuntimeError, match="Checked dispatch does not support"):
++        wrapper.send_action({"joint": 100})
++
++    assert robot.sent_actions == []
++    assert robot.bus.calls == []
++
++
++def test_b291_so101_dispatch_rejected_without_approval(
++    normal_feedback, monkeypatch
++):
++    monkeypatch.delenv("SO101_HARDWARE_APPROVED", raising=False)
++
++    wrapper, robot = make_wrapper(normal_feedback)
++
++    with pytest.raises(RuntimeError, match="hardware dispatch disabled"):
++        wrapper.send_action({"joint": 100})
++
++    assert robot.sent_actions == []
++    assert robot.bus.calls == []
++
++
++def test_b291_non_so_robot_keeps_normal_dispatch(normal_feedback):
++    wrapper, robot = make_wrapper(normal_feedback)
++    robot.robot_type = "test_robot"
++
++    action = {"joint": 100}
++
++    assert wrapper.send_action(action) == action
++    assert robot.sent_actions == [action]
++    assert robot.bus.calls == []
