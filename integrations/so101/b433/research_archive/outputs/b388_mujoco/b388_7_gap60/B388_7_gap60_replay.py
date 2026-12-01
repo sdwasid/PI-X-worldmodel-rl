@@ -1,0 +1,567 @@
+import os
+import sys
+import json
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import mujoco
+import pyarrow.parquet as pq
+
+assert os.environ.get("ACTIVE_SCALE") == "0.0"
+SUBSTEPS = 30
+
+
+ROOT = Path("outputs/b386_mujoco/b386_9_84")
+
+SCENE = ROOT / "scene_v15_shifted_wall" / "scene_b388_7_gap60.xml"
+
+DATA = (
+    Path.home()
+    / ".cache/huggingface/lerobot/local"
+    / "so101_pick_place_left_to_right_final75"
+    / "data/chunk-000/file-000.parquet"
+)
+
+OUT = Path("outputs/b388_mujoco/b388_7_gap60")
+OUT.mkdir(parents=True, exist_ok=True)
+
+EXPECTED_HASH = os.environ["B386_EXPECTED_HASH"]
+
+assert SCENE.is_file()
+assert DATA.is_file()
+
+scene_hash = hashlib.sha256(SCENE.read_bytes()).hexdigest()
+assert scene_hash == EXPECTED_HASH, "SCENE_HASH_MISMATCH"
+
+sys.path.insert(0, str(Path("outputs/b379_mujoco").resolve()))
+from b379_act_sim_adapter import act_to_mujoco
+
+NAMES = [
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll",
+    "gripper",
+]
+
+print("========== B388.2 GAP50 DYNAMIC REPLAY ==========")
+print("MUJOCO:", mujoco.__version__)
+print("SCENE_HASH: PASS")
+print("ACTIVE_SCALE:", os.environ["ACTIVE_SCALE"])
+
+# --------------------------------------------------
+# 1. LOAD ACT EPISODE
+# --------------------------------------------------
+
+table = pq.read_table(
+    DATA,
+    columns=[
+        "episode_index",
+        "frame_index",
+        "observation.state",
+        "action",
+    ],
+)
+
+eps = np.asarray(table["episode_index"].to_numpy(), dtype=int)
+frames = np.asarray(table["frame_index"].to_numpy(), dtype=int)
+
+indices = np.flatnonzero(eps == 27)
+indices = indices[np.argsort(frames[indices])]
+
+assert len(indices) == 359, f"FRAME_COUNT={len(indices)}"
+
+states = np.asarray([
+    table["observation.state"][int(i)].as_py()
+    for i in indices
+], dtype=float)
+
+actions = np.asarray([
+    table["action"][int(i)].as_py()
+    for i in indices
+], dtype=float)
+
+assert states.shape == (359, 6)
+assert actions.shape == (359, 6)
+assert np.isfinite(states).all()
+assert np.isfinite(actions).all()
+
+print("\n========== 1. DATA ==========")
+print("EPISODE: 27")
+print("FRAMES:", len(actions))
+print("STATE:", states.shape)
+print("ACTION:", actions.shape)
+
+# --------------------------------------------------
+# 2. LOAD B386.70 CANDIDATE MODEL
+# --------------------------------------------------
+
+m = mujoco.MjModel.from_xml_path(str(SCENE))
+d = mujoco.MjData(m)
+
+assert m.nu == 6
+assert m.nq == 13
+
+def get_id(kind, name):
+    idx = mujoco.mj_name2id(m, kind, name)
+    assert idx >= 0, f"MISSING: {name}"
+    return int(idx)
+
+jids = [
+    get_id(mujoco.mjtObj.mjOBJ_JOINT, n)
+    for n in NAMES
+]
+
+aids = np.array([
+    get_id(mujoco.mjtObj.mjOBJ_ACTUATOR, n)
+    for n in NAMES
+])
+
+qids = np.array([
+    int(m.jnt_qposadr[j])
+    for j in jids
+])
+
+for name, jid, aid in zip(NAMES, jids, aids):
+    assert int(m.actuator_trnid[aid, 0]) == jid, name
+
+object_gid = get_id(
+    mujoco.mjtObj.mjOBJ_GEOM,
+    "b386_object_geom"
+)
+
+fixed_pad_gid = get_id(
+    mujoco.mjtObj.mjOBJ_GEOM,
+    "fixed_jaw_sph_tip3"
+)
+
+moving_pad_gid = get_id(
+    mujoco.mjtObj.mjOBJ_GEOM,
+    "moving_jaw_sph_tip3"
+)
+
+fixed_body = get_id(
+    mujoco.mjtObj.mjOBJ_BODY,
+    "gripper"
+)
+
+moving_body = get_id(
+    mujoco.mjtObj.mjOBJ_BODY,
+    "moving_jaw_so101_v1"
+)
+
+jaw_bodies = {fixed_body, moving_body}
+pad_ids = {fixed_pad_gid, moving_pad_gid}
+
+# Confirm collision proxy configuration.
+for name in [
+    "moving_jaw_box2",
+    "moving_jaw_box3",
+]:
+    gid = get_id(mujoco.mjtObj.mjOBJ_GEOM, name)
+    assert m.geom_contype[gid] == 0
+    assert m.geom_conaffinity[gid] == 0
+
+print("\n========== 2. COLLISION MODEL ==========")
+print("FIXED PAD:", fixed_pad_gid)
+print("MOVING PAD:", moving_pad_gid)
+print("BOX2/BOX3: DISABLED")
+
+# --------------------------------------------------
+# 3. INITIALIZE ROBOT AND OBJECT
+# --------------------------------------------------
+
+mujoco.mj_resetData(m, d)
+
+# ACT observation state -> MuJoCo control coordinates.
+q0 = np.asarray(act_to_mujoco(states[0], m), dtype=float)
+
+assert q0.shape == (6,)
+assert np.isfinite(q0).all()
+
+d.qpos[qids] = q0
+d.qvel[:] = 0
+d.ctrl[aids] = q0
+
+# Preserve object position from candidate scene.
+mujoco.mj_forward(m, d)
+
+object_initial_xml = d.qpos[6:13].copy()
+
+# Let the robot and object settle.
+for _ in range(100):
+    mujoco.mj_step(m, d)
+
+object_start = d.geom_xpos[object_gid].copy()
+start_z = float(object_start[2])
+
+print("\n========== 3. INITIAL POSE ==========")
+print("ROBOT_Q0:", q0.tolist())
+print("OBJECT_XML_QPOS:", object_initial_xml.tolist())
+print("OBJECT_SETTLED:", object_start.tolist())
+
+# --------------------------------------------------
+# 4. DYNAMIC ACT REPLAY
+# --------------------------------------------------
+
+records = []
+tracking_errors = []
+
+pad_frames = {
+    "fixed": 0,
+    "moving": 0,
+    "both": 0,
+}
+
+jaw_contact_frames = 0
+nonpad_jaw_frames = 0
+support_contact_frames = 0
+other_contact_frames = 0
+
+max_force = 0.0
+object_max_z = start_z
+finite = True
+
+
+def shoulder_pan_offset(frame):
+    return 0.0
+
+
+for step, action in enumerate(actions):
+
+    ctrl = np.asarray(
+        act_to_mujoco(action, m),
+        dtype=float,
+    ).reshape(-1)
+
+    assert ctrl.shape == (6,)
+    assert np.isfinite(ctrl).all()
+
+    ctrl[0] += np.deg2rad(
+        shoulder_pan_offset(step + 1)
+    )
+    d.ctrl[aids] = ctrl
+
+    for _ in range(SUBSTEPS):
+        mujoco.mj_step(m, d)
+
+    actual = d.qpos[qids].copy()
+    desired = d.ctrl[aids].copy()
+
+    if not np.isfinite(actual).all():
+        finite = False
+        print("NONFINITE_STATE_AT:", step)
+        break
+
+    err_deg = np.rad2deg(actual - desired)
+    tracking_errors.append(err_deg)
+
+    object_xyz = d.geom_xpos[object_gid].copy()
+    object_max_z = max(object_max_z, float(object_xyz[2]))
+
+    fixed_xyz = d.geom_xpos[fixed_pad_gid].copy()
+    moving_xyz = d.geom_xpos[moving_pad_gid].copy()
+
+    jaw_gap = float(
+        np.linalg.norm(fixed_xyz - moving_xyz) * 1000
+    )
+
+    contacts = []
+    fixed_hit = False
+    moving_hit = False
+    nonpad_hit = False
+    support_hit = False
+    other_hit = False
+
+
+    # B386 diagnostic: complete contacts and actuator loads
+    contact_pairs = []
+
+    actuator_force = d.actuator_force[aids].copy()
+
+    joint_dof_ids = np.array(
+        [int(m.jnt_dofadr[j]) for j in jids],
+        dtype=int,
+    )
+
+    joint_actuator_torque = d.qfrc_actuator[
+        joint_dof_ids
+    ].copy()
+
+    joint_constraint_torque = d.qfrc_constraint[
+        joint_dof_ids
+    ].copy()
+
+    force_limited = [
+        bool(m.actuator_forcelimited[int(a)])
+        for a in aids
+    ]
+
+    force_ranges = [
+        m.actuator_forcerange[int(a)].tolist()
+        for a in aids
+    ]
+
+    force_limit_ratio = []
+
+    for i, aid in enumerate(aids):
+        limit = max(abs(force_ranges[i][0]),
+                    abs(force_ranges[i][1]))
+
+        if force_limited[i] and limit > 0:
+            force_limit_ratio.append(
+                float(abs(actuator_force[i]) / limit)
+            )
+        else:
+            force_limit_ratio.append(None)
+
+    object_body_id = int(m.geom_bodyid[object_gid])
+    object_free_joint_id = int(m.body_jntadr[object_body_id])
+    object_qposadr = int(m.jnt_qposadr[object_free_joint_id])
+
+    object_quaternion = d.qpos[
+        object_qposadr + 3:object_qposadr + 7
+    ].copy()
+
+    for ci in range(d.ncon):
+        contact = d.contact[ci]
+
+        gid1 = int(contact.geom1)
+        gid2 = int(contact.geom2)
+
+        name1 = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_GEOM, gid1
+            ) or f"geom_{gid1}"
+        )
+
+        name2 = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_GEOM, gid2
+            ) or f"geom_{gid2}"
+        )
+
+        contact_force = np.zeros(6)
+        mujoco.mj_contactForce(m, d, ci, contact_force)
+
+        contact_pairs.append({
+            "geom1": name1,
+            "geom2": name2,
+            "distance_mm": round(
+                float(contact.dist * 1000), 4
+            ),
+            "normal_force_N": round(
+                abs(float(contact_force[0])), 4
+            ),
+        })
+
+    for k in range(d.ncon):
+        c = d.contact[k]
+
+        g1 = int(c.geom1)
+        g2 = int(c.geom2)
+
+        if g1 == object_gid:
+            other = g2
+        elif g2 == object_gid:
+            other = g1
+        else:
+            continue
+
+        body_id = int(m.geom_bodyid[other])
+
+        body_name = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_BODY, body_id
+            ) or f"body_{body_id}"
+        )
+
+        geom_name = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_GEOM, other
+            ) or f"geom_{other}"
+        )
+
+        force = np.zeros(6)
+        mujoco.mj_contactForce(m, d, k, force)
+
+        normal_force = abs(float(force[0]))
+        max_force = max(max_force, normal_force)
+
+        if other == fixed_pad_gid:
+            fixed_hit = True
+
+        elif other == moving_pad_gid:
+            moving_hit = True
+
+        elif body_id in jaw_bodies:
+            nonpad_hit = True
+
+        elif (
+            body_name == "world"
+            or any(
+                token in (body_name + geom_name).lower()
+                for token in ["floor", "table", "bin"]
+            )
+        ):
+            support_hit = True
+
+        else:
+            other_hit = True
+
+        contacts.append({
+            "geom": geom_name,
+            "body": body_name,
+            "distance_mm": round(float(c.dist) * 1000, 4),
+            "normal_force_N": round(normal_force, 4),
+        })
+
+    if fixed_hit:
+        pad_frames["fixed"] += 1
+
+    if moving_hit:
+        pad_frames["moving"] += 1
+
+    if fixed_hit and moving_hit:
+        pad_frames["both"] += 1
+
+    if fixed_hit or moving_hit:
+        jaw_contact_frames += 1
+
+    if nonpad_hit:
+        nonpad_jaw_frames += 1
+
+    if support_hit:
+        support_contact_frames += 1
+
+    if other_hit:
+        other_contact_frames += 1
+
+    records.append({
+        "step": step + 1,
+        "object_xyz": object_xyz.tolist(),
+        "jaw_gap_mm": jaw_gap,
+        "fixed_pad_contact": fixed_hit,
+        "moving_pad_contact": moving_hit,
+        "nonpad_jaw_contact": nonpad_hit,
+        "support_contact": support_hit,
+        "other_contact": other_hit,
+        "contacts": contacts,
+        "actual_deg": np.rad2deg(actual).tolist(),
+        "target_deg": np.rad2deg(desired).tolist(),
+        "tracking_error_deg": err_deg.tolist(),
+
+        "all_contact_pairs": contact_pairs,
+        "actuator_force": actuator_force.tolist(),
+        "joint_actuator_torque_nm": joint_actuator_torque.tolist(),
+        "joint_constraint_torque_nm": joint_constraint_torque.tolist(),
+        "actuator_force_limited": force_limited,
+        "actuator_force_range": force_ranges,
+        "actuator_force_limit_ratio": force_limit_ratio,
+        "object_quaternion": object_quaternion.tolist(),
+
+    })
+
+# --------------------------------------------------
+# 5. METRICS
+# --------------------------------------------------
+
+errors = np.asarray(tracking_errors)
+
+if len(errors):
+    error_stats = {
+        "mean_abs_deg": np.mean(np.abs(errors), axis=0).tolist(),
+        "p95_abs_deg": np.percentile(
+            np.abs(errors), 95, axis=0
+        ).tolist(),
+        "max_abs_deg": np.max(
+            np.abs(errors), axis=0
+        ).tolist(),
+    }
+else:
+    error_stats = {}
+
+object_end = d.geom_xpos[object_gid].copy()
+
+lift_mm = float(
+    (object_max_z - start_z) * 1000
+)
+
+report = {
+    "stage": "B388.2_GAP50",
+    "mujoco_version": mujoco.__version__,
+    "scene": str(SCENE),
+    "scene_hash": scene_hash,
+    "episode": 27,
+    "frames_expected": len(actions),
+    "frames_executed": len(records),
+    "finite": finite,
+    "object_initial_xml": object_initial_xml.tolist(),
+    "object_start": object_start.tolist(),
+    "object_end": object_end.tolist(),
+    "object_max_z": object_max_z,
+    "object_lift_mm": lift_mm,
+    "pad_contact_frames": pad_frames,
+    "jaw_contact_frames": jaw_contact_frames,
+    "nonpad_jaw_contact_frames": nonpad_jaw_frames,
+    "support_contact_frames": support_contact_frames,
+    "other_contact_frames": other_contact_frames,
+    "max_normal_force_N": max_force,
+    "tracking_error": error_stats,
+    "records": records,
+    "xml_modified": False,
+    "real_robot_connection": False,
+    "torque_enable": False,
+    "ppo_training": False,
+    "active_scale": 0.0,
+}
+
+report_path = OUT / "B388_7_gap60.json"
+
+report_path.write_text(
+    json.dumps(report, indent=2, ensure_ascii=False),
+    encoding="utf-8",
+)
+
+loaded = json.loads(report_path.read_text(encoding="utf-8"))
+
+assert loaded["frames_executed"] == len(records)
+
+print("\n========== 5. DYNAMIC RESULTS ==========")
+print("FRAMES:", len(records), "/", len(actions))
+print("FINITE:", finite)
+
+print("\nPAD CONTACT FRAMES:")
+print(json.dumps(pad_frames, indent=2))
+
+print("\nJAW CONTACT FRAMES:", jaw_contact_frames)
+print("NONPAD JAW CONTACT:", nonpad_jaw_frames)
+print("SUPPORT CONTACT:", support_contact_frames)
+print("OTHER CONTACT:", other_contact_frames)
+
+print("\nOBJECT START:", object_start.tolist())
+print("OBJECT END:", object_end.tolist())
+print("OBJECT MAX Z:", object_max_z)
+print("OBJECT LIFT MM:", round(lift_mm, 3))
+
+print("\nMAX NORMAL FORCE N:", round(max_force, 4))
+
+print("\nTRACKING ERROR:")
+print(json.dumps(error_stats, indent=2))
+
+print("\n========== FINAL VERDICT ==========")
+print("SCENE_HASH: PASS")
+print("DATA: PASS")
+print("DYNAMIC_REPLAY:", "PASS" if finite and len(records) == len(actions) else "INCOMPLETE")
+print("BOTH_PAD_CONTACT_FRAMES:", pad_frames["both"])
+print("OBJECT_LIFT_MM:", round(lift_mm, 3))
+print("JSON_WRITE_READ: PASS")
+print("XML_MODIFIED: NO")
+print("REAL_ROBOT_CONNECTION: NO")
+print("TORQUE_ENABLE: NO")
+print("PPO_TRAINING: NO")
+print("ACTIVE_SCALE: 0.0")
+print("REPORT:", report_path)
+print("B387_8_39_A_COMPLETE")

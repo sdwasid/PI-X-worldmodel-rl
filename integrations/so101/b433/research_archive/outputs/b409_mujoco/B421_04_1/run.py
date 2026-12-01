@@ -1,0 +1,627 @@
+"""B413: bounded simulation-only task orchestration; no policy training.
+Reuses B412.04 guarded lift and B412.09 transfer definitions, not its experiment loop.
+"""
+import os, json, hashlib, traceback, types, time
+from pathlib import Path
+import numpy as np
+import mujoco
+from scipy.optimize import least_squares
+assert os.getenv('ACTIVE_SCALE') == '0.0'
+
+for key in (
+    'SO101_HARDWARE_CONNECT_APPROVED',
+    'SO101_HARDWARE_SETUP_APPROVED',
+    'SO101_HARDWARE_TORQUE_APPROVED',
+    'SO101_HARDWARE_APPROVED',
+    'HARDWARE_APPROVED',
+):
+    assert key not in os.environ
+
+B=Path.cwd()/'outputs/b409_mujoco'; OUT=B/'B421_04_1'; OUT.mkdir(parents=True,exist_ok=True)
+MAX_SECONDS=180.0
+MAX_PROBES=30000
+MAX_COMMITS=1500
+TASKS={'Pick up the object and place it on the right.':'right','Pick up the object and place it on the left.':'left'}
+summary=dict(stage='B421.04.1',status='STARTED',scope='cached hybrid lift; bounded local Cartesian feedback and symbolic placement, NOT autonomous VLA placement',active_scale=0.,hardware=False,budget_per_route=dict(seconds=MAX_SECONDS,prediction_checks=MAX_PROBES,commits=MAX_COMMITS),results=[])
+def save():
+    p=OUT/'B421_04_1_FINAL.json'; t=p.with_suffix('.tmp'); t.write_text(json.dumps(summary,indent=2)); t.replace(p)
+def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+protected={}
+for stage,ep in ((26,18),(30,37)):
+    folder=B/f'B410_{stage}'; manifest=folder/f'B410_{stage}_FINAL.json'
+    protected[manifest]=sha(manifest)
+    for name,digest in json.loads(manifest.read_text())['sha256'].items():
+        for p in (B/name,folder/f'FROZEN_EP{ep}'/name):
+            assert sha(p)==digest, f'FROZEN_HASH_MISMATCH: {p}'
+            protected[p]=digest
+for rel in ('B411_06/joint_ppo.zip','B411_06/B411_06_FINAL.json','B412_04/run.py','B412_04/B412_04_FINAL.json','B412_08/B412_08_FINAL.json'):
+    p=B/rel; protected[p]=sha(p)
+def place(c,direction,route,deadline):
+    m,d,w=c.m,c.d,c.w; fk=mujoco.MjData(m); trial=c.trial; clone=old.prev.v.clone_state
+    def gid(name):
+        i=mujoco.mj_name2id(m,mujoco.mjtObj.mjOBJ_GEOM,name); assert i>=0,name; return i
+    bins=[gid('b409_bin1_physical_floor'),gid('b386_visual_bin2_floor')]
+    cam=mujoco.mj_name2id(m,mujoco.mjtObj.mjOBJ_CAMERA,'front_cam'); assert cam>=0
+    # Camera-right axis; explicit symbolic router, not a learned goal selector.
+    right=d.cam_xmat[cam].reshape(3,3)[:,0]
+    bins.sort(key=lambda i: float(d.geom_xpos[i]@right)); goal_id=bins[direction=='right']; center=d.geom_xpos[goal_id].copy()
+    bin_index=1 if goal_id==gid('b409_bin1_physical_floor') else 2
+    walls=[gid(f'b386_visual_bin{bin_index}_{x}') for x in ('left','right','near','far')]
+    all_walls=[gid(f'b386_visual_bin{k}_{x}') for k in (1,2) for x in ('left','right','near','far')]
+    def extent(data,i): return np.abs(data.geom_xmat[i].reshape(3,3))@m.geom_size[i,:3]
+    wall_top=max(float(d.geom_xpos[i,2]+extent(d,i)[2]) for i in all_walls)
+    support_ids={i for i in range(m.ngeom) if int(m.geom_bodyid[i])==0 and (w.name(i) or '').startswith(('b409_table_','b409_bin1_physical_floor'))}
+    support_ids.add(goal_id)
+    def supports(data):
+        return [int(x.geom2) if int(x.geom1)==c.obj else int(x.geom1) for x in data.contact[:data.ncon] if c.obj in (int(x.geom1),int(x.geom2)) and int(m.geom_bodyid[int(x.geom2) if int(x.geom1)==c.obj else int(x.geom1)])==0]
+    def loaded_support(data):
+        force=0.
+        for i in range(data.ncon):
+            x=data.contact[i]
+            if {int(x.geom1),int(x.geom2)}=={int(c.obj),int(goal_id)}:
+                cf=np.zeros(6); mujoco.mj_contactForce(m,data,i,cf); force+=max(0.,float(cf[0]))
+        return force
+    def inside(data):
+        # Conservative footprint containment within the designated floor footprint.
+        return bool(np.all(np.abs(data.geom_xpos[c.obj,:2]-center[:2])+extent(data,c.obj)[:2] <= m.geom_size[goal_id,:2]-.004))
+    pos=d.geom_xpos[w.fid].copy(); rot=d.geom_xmat[w.fid].copy(); obj=d.geom_xpos[c.obj].copy(); jaw=float(d.ctrl[c.a[5]])
+    def gap(q):
+        fk.qpos[:]=d.qpos; fk.qpos[c.q[5]]=q; mujoco.mj_forward(m,fk); return np.linalg.norm(fk.geom_xpos[w.fid]-fk.geom_xpos[w.mid])
+    sign=-1 if gap(max(c.lo[5],jaw-.005))<gap(min(c.hi[5],jaw+.005)) else 1
+    from collections import Counter
+    rejects=Counter()
+    ref_local=c.ref_rotation.reshape(3,3).T@c.ref
+    def slips(data):
+        relative=data.geom_xpos[c.obj]-data.geom_xpos[w.fid]
+        return (float(np.linalg.norm(data.geom_xmat[w.fid].reshape(3,3).T@relative-ref_local)*1000),float(np.linalg.norm(relative-c.ref)*1000))
+    trace=[]; probes=0; row=dict(route=route,events=[],bin_index=bin_index,target_xy=center[:2].tolist(),camera_right_axis=right.tolist(),placement_pass=False,phase='TRANSFER',max_slip_mm=0.)
+    def budget():
+        if time.monotonic() >= deadline or probes >= MAX_PROBES or len(trace) >= MAX_COMMITS:
+            raise RuntimeError('PLACEMENT_BUDGET_EXHAUSTED')
+    def transition(phase):
+        row['phase']=phase; row['events'].append(dict(phase=phase,steps=len(trace),probes=probes))
+        print('PHASE',direction,route,phase,flush=True)
+    def valid(data,phase):
+        nonlocal probes
+        budget(); probes+=1
+        f,opp,support,bad=c.metrics(data); slip,world_slip=slips(data)
+        def reject(reason):
+            rejects[reason]+=1
+            return False,f,slip
+        if bad: return reject('FORBIDDEN_CONTACT:'+str(bad[0]))
+        if max(f)>12: return reject('FORCE_LIMIT')
+        if w.clearance(data)[0]<=0: return reject('CLEARANCE')
+        relative=rot.reshape(3,3).T@data.geom_xmat[w.fid].reshape(3,3)
+        angle=float(np.arccos(np.clip((np.trace(relative)-1)/2,-1,1)))
+        if phase in ('TRANSFER','LOWER') and angle>np.deg2rad(20): return reject('ORIENTATION')
+        ids=supports(data)
+        if any(i not in support_ids for i in ids): return reject('WRONG_SUPPORT')
+        if phase=='TRANSFER' and ids: return reject('TRANSFER_SUPPORT')
+        if phase in ('LOWER','RELEASE') and any(i!=goal_id for i in ids): return reject('WRONG_TARGET_SUPPORT')
+        if phase in ('TRANSFER','LOWER'):
+            if min(f)<.8: return reject('LOW_FORCE')
+            if not opp: return reject('NORMALS')
+            if slip>5: return reject('LOCAL_SLIP')
+        return True,f,slip
+
+    def step_cart(targetpos,phase):
+        nonlocal jaw
+
+        budget()
+
+        current=d.ctrl[c.a].copy()
+        actual=d.qpos[c.q[:5]].copy()
+
+        jp=np.zeros((3,m.nv))
+        jr=np.zeros((3,m.nv))
+
+        mujoco.mj_jacGeom(
+            m,d,jp,jr,w.fid
+        )
+
+        J=jp[:,c.vel[:5]]
+
+        R=d.geom_xmat[w.fid].reshape(3,3)
+        R0=rot.reshape(3,3)
+
+        initial_error=float(
+            np.linalg.norm(
+                targetpos-d.geom_xpos[w.fid]
+            )*1000
+        )
+
+        e=targetpos-d.geom_xpos[w.fid]
+
+        e=e*min(
+            1.,
+            .002/max(np.linalg.norm(e),1e-12)
+        )
+
+        er=.5*sum(
+            np.cross(R[:,i],R0[:,i])
+            for i in range(3)
+        )
+
+        weight=(
+            .025 if route=='LOCAL_POSE'
+            else .008
+        )
+
+        f0=np.asarray(c.metrics(d)[0])
+
+        jaw0=float(d.qpos[c.q[5]])
+
+        best=None
+
+        seen=set()
+
+        best_data=mujoco.MjData(m)
+
+        def evaluate(arm,j):
+            nonlocal best
+
+            t=np.r_[arm,j]
+
+            if not np.isfinite(t).all():
+                return False
+
+            if np.any(t<c.lo) or np.any(t>c.hi):
+                return False
+
+            key=tuple(np.round(t,9))
+
+            if key in seen:
+                return False
+
+            seen.add(key)
+
+            clone(m,d,trial)
+
+            records=[]
+            penalty=0.
+
+            # 每个预测物理步都必须通过原有安全检查。
+            # 只提交已经逐步检查通过的仿真状态。
+
+            for _ in range(3):
+
+                c.advance(trial,t)
+
+                good,f,slip=valid(trial,phase)
+
+                if not good:
+                    return False
+
+                _,world_slip=slips(trial)
+
+                error=float(
+                    np.linalg.norm(
+                        targetpos-
+                        trial.geom_xpos[w.fid]
+                    )*1000
+                )
+
+                penalty+=(
+                    .02*sum(
+                        (x-2.)**2 for x in f
+                    )
+                    +.03*(f[0]-f[1])**2
+                    +.02*slip**2
+                )
+
+                records.append(dict(
+                    phase=phase,
+                    object_xyz=(
+                        trial.geom_xpos[c.obj].tolist()
+                    ),
+                    force_N=list(f),
+                    slip_mm=slip,
+                    world_relative_change_mm=world_slip,
+                    target=t.tolist(),
+                    tracking_error_mm=error,
+                ))
+
+                # 下降阶段检测到目标支撑后，
+                # 不继续提交额外下降物理步。
+
+                if (
+                    phase=='LOWER'
+                    and goal_id in supports(trial)
+                    and inside(trial)
+                ):
+                    break
+
+            error=records[-1]['tracking_error_mm']
+
+            score=8.*error+penalty
+
+            if (
+                phase=='LOWER'
+                and goal_id in supports(trial)
+                and inside(trial)
+            ):
+                score-=1000.
+
+            if best is None or score<best[0]:
+
+                best=(
+                    score,
+                    t.copy(),
+                    records,
+                    error,
+                )
+
+                clone(m,trial,best_data)
+
+            return True
+
+        # 第一优先级：上一有效夹爪控制附近。
+        # 仅在第一组无法产生有效进展时扩展候选。
+
+        for level in (0,1,2):
+
+            if level==0:
+                dampings=(.008,)
+                fractions=(1.,.5)
+                offsets=(0.,.00012,-.00012,
+                         .0003,-.0003)
+
+            elif level==1:
+                dampings=(.008,.025)
+                fractions=(1.,.5,0.)
+                offsets=(0.,.0003,-.0003,
+                         .0006,-.0006)
+
+            else:
+                dampings=(.008,.025)
+                fractions=(1.,.5,0.,-.25)
+                offsets=(0.,.00012,-.00012,
+                         .0003,-.0003,
+                         .0006,-.0006,
+                         .0012,-.0012)
+
+            for damping in dampings:
+
+                A=np.vstack((
+                    J,
+                    weight*jr[:,c.vel[:5]],
+                    damping*np.eye(5)
+                ))
+
+                rhs=np.r_[
+                    e,
+                    weight*.25*er,
+                    np.zeros(5)
+                ]
+
+                dq=np.linalg.lstsq(
+                    A,rhs,rcond=None
+                )[0]
+
+                dq*=min(
+                    1.,
+                    .012/max(
+                        np.max(np.abs(dq)),1e-12
+                    )
+                )
+
+                for fraction in fractions:
+
+                    arm=(
+                        actual+fraction*dq
+                        -.003*d.qvel[c.vel[:5]]
+                    )
+
+                    arm=np.clip(
+                        arm,
+                        current[:5]-.006,
+                        current[:5]+.006
+                    )
+
+                    arm=np.clip(
+                        arm,c.lo[:5],c.hi[:5]
+                    )
+
+                    jaws=[
+                        np.clip(
+                            jaw+sign*x,
+                            c.lo[5],
+                            c.hi[5]
+                        )
+                        for x in offsets
+                    ]
+
+                    if level==2:
+
+                        jaws.extend(
+                            np.clip(
+                                jaw0+sign*x,
+                                c.lo[5],
+                                c.hi[5]
+                            )
+                            for x in offsets
+                        )
+
+                    for j in jaws:
+                        evaluate(arm,j)
+
+            # 有真实进展时不继续扩大搜索。
+
+            if best is not None and (
+                best[3] < initial_error-.01
+                or best[3] <= .5
+                or best[0] < 0.
+            ):
+                break
+
+        if best is None:
+
+            row['failure_state']=dict(
+                qpos=d.qpos.tolist(),
+                qvel=d.qvel.tolist(),
+                ctrl=d.ctrl.tolist(),
+                force_N=list(f0),
+            )
+
+            raise RuntimeError(
+                'NO_SAFE_LOCAL_ACTION'
+            )
+
+        t=best[1]
+        records=best[2]
+
+        assert (
+            len(trace)+len(records)<=MAX_COMMITS
+        ), 'COMMIT_BUDGET_EXHAUSTED'
+
+        # best_data是逐物理步完成检查的状态，
+        # 直接提交其状态，避免重复预测。
+
+        clone(m,best_data,d)
+
+        jaw=float(t[5])
+
+        for record in records:
+
+            row['max_slip_mm']=max(
+                row['max_slip_mm'],
+                record['slip_mm']
+            )
+
+            row[
+                'max_world_relative_change_mm'
+            ]=max(
+                row.get(
+                    'max_world_relative_change_mm',
+                    0.
+                ),
+                record['world_relative_change_mm']
+            )
+
+            trace.append(record)
+
+        row['accepted_batches']=(
+            row.get('accepted_batches',0)+1
+        )
+
+        if row['accepted_batches']%20==0:
+
+            print(
+                'ROLLING_PROGRESS',
+                direction,
+                route,
+                row['phase'],
+                'STEPS',len(trace),
+                'PROBES',probes,
+                'ERROR_MM',best[3],
+                flush=True
+            )
+
+    def move(goal,phase):
+
+        start=d.geom_xpos[w.fid].copy()
+
+        delta=goal-start
+
+        length=float(np.linalg.norm(delta))
+
+        if length<=.0005:
+
+            if phase!='LOWER':
+                return
+
+        axis=delta/max(length,1e-12)
+
+        best_progress=-float('inf')
+        best_error=float('inf')
+
+        stale=0
+
+        while True:
+
+            budget()
+
+            if (
+                phase=='LOWER'
+                and goal_id in supports(d)
+                and inside(d)
+            ):
+                return
+
+            current=d.geom_xpos[w.fid].copy()
+
+            error=float(
+                np.linalg.norm(goal-current)
+            )
+
+            progress=float(
+                np.dot(current-start,axis)
+            )
+
+            # 最终目标误差仍然使用0.5mm。
+            # 不再要求每个中间航点都独立收敛。
+
+            if error<=.0005:
+                return
+
+            lookahead=min(
+                length,
+                max(0.,progress)+.003
+            )
+
+            targetpos=start+axis*lookahead
+
+            step_cart(targetpos,phase)
+
+            current=d.geom_xpos[w.fid].copy()
+
+            new_error=float(
+                np.linalg.norm(goal-current)
+            )
+
+            new_progress=float(
+                np.dot(current-start,axis)
+            )
+
+            if (
+                new_progress>best_progress+.00005
+                or new_error<best_error-.00005
+            ):
+
+                best_progress=max(
+                    best_progress,new_progress
+                )
+
+                best_error=min(
+                    best_error,new_error
+                )
+
+                stale=0
+
+            else:
+                stale+=1
+
+            if stale>=40:
+
+                row['tracking_failure']=dict(
+                    target_xyz=goal.tolist(),
+                    actual_xyz=current.tolist(),
+                    error_mm=new_error*1000,
+                    progress_mm=new_progress*1000,
+                    stale_batches=stale,
+                )
+
+                raise RuntimeError(
+                    'ROLLING_TRACKING_STAGNATION'
+                )
+
+    try:
+        row['slip_metric']='gripper-local translation relative to lift-start; original world-relative metric retained separately'
+        row['initial_local_slip_mm'],row['initial_world_relative_change_mm']=slips(d)
+        row['max_slip_mm']=row['initial_local_slip_mm']
+        row['target_floor_collision_mask']=[int(m.geom_contype[goal_id]),int(m.geom_conaffinity[goal_id])]
+        assert row['initial_local_slip_mm']<=5.,'INITIAL_LOCAL_SLIP_LIMIT'
+        # Rise until the full object clears both box walls, then transfer horizontally.
+        extra=max(0.,wall_top+.012-(obj[2]-extent(d,c.obj)[2]))
+        if route=='DIRECT_OR_DIAGONAL':
+            # If already over the destination footprint, do not add unnecessary rise.
+            # Otherwise use a diagonal approach to the same clearance waypoint.
+            if not inside(d):
+                transition('TRANSFER_DIAGONAL')
+                goal=pos.copy(); goal[:2]+=center[:2]-obj[:2]; goal[2]+=extra
+                move(goal,'TRANSFER')
+        elif route in ('LOCAL_POSE','LOCAL_POSITION'):
+            transition('CLEAR_WALLS')
+            if extra>0: move(pos+np.array([0.,0.,extra]),'TRANSFER')
+            object_bottom=float(
+                d.geom_xpos[c.obj,2]
+                -extent(d,c.obj)[2]
+            )
+
+            row['wall_top_m']=wall_top
+
+            row['object_bottom_before_transfer_m']=(
+                object_bottom
+            )
+
+            assert (
+                object_bottom>=wall_top+.008
+            ), 'OBJECT_NOT_CLEAR_OF_WALLS'
+
+            transition('TRANSFER_HORIZONTAL')
+
+            goal=d.geom_xpos[w.fid].copy()
+
+            goal[:2]+=(
+                center[:2]
+                -d.geom_xpos[c.obj,:2]
+            )
+
+            move(goal,'TRANSFER')
+
+        else: raise ValueError(route)
+        transition('LOWER'); goal=d.geom_xpos[w.fid].copy(); goal[2]+=center[2]+extent(d,goal_id)[2]+extent(d,c.obj)[2]-.001-d.geom_xpos[c.obj,2]; move(goal,'LOWER')
+        assert goal_id in supports(d) and inside(d),'NO_TARGET_SUPPORT'
+        transition('RELEASE'); arm=d.ctrl[c.a].copy(); stable=0
+        for i in range(800):
+            budget()
+            arm[5]=np.clip(arm[5]-sign*.0005,c.lo[5],c.hi[5]); clone(m,d,trial); c.advance(trial,arm)
+            ok,f,_=valid(trial,'RELEASE'); assert ok,'RELEASE_UNSAFE'; clone(m,trial,d)
+            supported=goal_id in supports(d) and inside(d) and loaded_support(d)>0.; speed=float(np.linalg.norm(d.cvel[w.object_body][3:])); angular=float(np.linalg.norm(d.cvel[w.object_body][:3])); stable=stable+1 if supported and max(f)<.05 and speed<.01 and angular<.1 else 0
+            trace.append(dict(phase='RELEASE',object_xyz=d.geom_xpos[c.obj].tolist(),force_N=f,speed=speed,target=arm.tolist()))
+            if stable>=40: break
+        row['placement_pass']=stable>=40; transition('DONE' if row['placement_pass'] else 'RELEASE_INCOMPLETE'); row['stable_release_steps']=stable; row['status']='PLACEMENT_PASS' if row['placement_pass'] else 'RELEASE_TIMEOUT'
+    except Exception as e: row.update(status='FAIL',reason=str(e))
+    row['prediction_calls']=probes; row['prediction_rejections']=dict(rejects); row['final_object_xyz']=d.geom_xpos[c.obj].tolist(); row['final_inside']=inside(d); row['steps']=len(trace); (OUT/f'EP{c.ep}_{direction}_{route}_placement_trace.json').write_text(json.dumps(trace)); return row
+
+# Import only the previous environment definitions; no policy load or training.
+p=B/'B411_02/run.py'; source=p.read_text(); anchor="\nsummary={'stage':'B411.02'"; assert source.count(anchor)==1
+old=types.ModuleType('b414_env'); exec(compile(source.split(anchor)[0],str(p),'exec'),old.__dict__)
+protected.update(old.protected)
+prior_path=B/'B413/B413_FINAL.json'; prior=json.loads(prior_path.read_text()); protected[prior_path]=sha(prior_path)
+assert prior['lift_pass_count']==2 and prior['frozen_unchanged']
+
+def restored(row):
+    meta=row['lift_cache']; p=B/'B413'/meta['state']; mp=B/'B413'/meta['model']
+    assert sha(p)==meta['state_sha256'] and sha(mp)==meta['model_sha256']; protected[p]=sha(p); protected[mp]=sha(mp)
+    assert mujoco.__version__==meta['mujoco_version']
+    # Instantiate the collision helper using the exact cached model, then restore full integration state.
+    c=old.Case.__new__(old.Case); c.ep=18
+    with np.load(B/old.CFG[18][0]) as pre:
+        w=old.prev.v.MarginWorld(pre,mp)
+    c.w=w; c.m=m=w.m; c.d=mujoco.MjData(m); c.trial=mujoco.MjData(m)
+    c.q=np.array(w.qids); c.a=np.array(w.aids); c.vel=np.array([m.jnt_dofadr[j] for j in w.jids]); c.obj=w.object_id
+    c.fixed={old.prev.v.planner.name_id(m,mujoco.mjtObj.mjOBJ_GEOM,f'fixed_jaw_sph_tip{i}') for i in (1,2,3)}
+    c.moving={old.prev.v.planner.name_id(m,mujoco.mjtObj.mjOBJ_GEOM,f'moving_jaw_sph_tip{i}') for i in (1,2,3)}
+    w.pairs=[(a,b) for a,b in w.pairs if not ((a==c.obj and b in c.fixed|c.moving) or (b==c.obj and a in c.fixed|c.moving))]
+    c.lo=np.array([m.jnt_range[j,0] for j in w.jids]); c.hi=np.array([m.jnt_range[j,1] for j in w.jids]); assert all(m.jnt_limited[j] for j in w.jids)
+    for i,a in enumerate(c.a):
+        if m.actuator_ctrllimited[a]: c.lo[i]=max(c.lo[i],m.actuator_ctrlrange[a,0]); c.hi[i]=min(c.hi[i],m.actuator_ctrlrange[a,1])
+    assert np.all(c.lo<c.hi)
+    with np.load(p) as snap:
+        c.ref=snap['ref'].copy(); c.ref_rotation=snap['reset_gripper_rotation'].copy(); c.z0=float(snap['z0']); state=snap['integration_state'].copy()
+        mujoco.mj_setState(m,c.d,state,mujoco.mjtState.mjSTATE_INTEGRATION); mujoco.mj_forward(m,c.d)
+        assert np.allclose(c.d.qpos,snap['qpos'],rtol=0,atol=1e-12) and np.allclose(c.d.ctrl,snap['ctrl'],rtol=0,atol=1e-12)
+    f,opp,support,bad=c.metrics(c.d); assert min(f)>=.8 and max(f)<=12 and opp and not support and not bad and w.clearance(c.d)[0]>0
+    return c,state
+
+try:
+    save()
+    for r in prior['results']:
+        direction=r['direction']; result=dict(direction=direction,task=r['task'],attempts=[],placement_pass=False); summary['results'].append(result); save()
+        try:
+            c,state=restored(r); result['cache_restore_pass']=True
+            for route in ('LOCAL_POSE','LOCAL_POSITION'):
+                mujoco.mj_setState(c.m,c.d,state,mujoco.mjtState.mjSTATE_INTEGRATION); mujoco.mj_forward(c.m,c.d)
+                start=time.monotonic(); print('ROUTE_START',direction,route,flush=True)
+                a=place(c,direction,route,start+MAX_SECONDS); a['elapsed_seconds']=time.monotonic()-start
+                result['attempts'].append(a); result['placement_pass']=bool(a['placement_pass']); save(); print('ROUTE_RESULT',json.dumps(a),flush=True)
+                if result['placement_pass']: break
+        except Exception as e:
+            result.update(error=repr(e),traceback=traceback.format_exc()); traceback.print_exc()
+        save()
+    summary['placement_pass_count']=sum(bool(x['placement_pass']) for x in summary['results']); summary['cache_restore_pass_count']=sum(bool(x.get('cache_restore_pass')) for x in summary['results']); summary['status']='PLACEMENT_PASS' if summary['placement_pass_count']==2 else 'BOUNDED_BATCH_COMPLETE'
+except Exception as e:
+    summary.update(status='BLOCKED',error=repr(e),traceback=traceback.format_exc()); traceback.print_exc()
+finally:
+    summary['frozen_unchanged']=all(p.is_file() and sha(p)==digest for p,digest in protected.items()); save(); print(json.dumps(summary,indent=2),flush=True); assert summary['frozen_unchanged']

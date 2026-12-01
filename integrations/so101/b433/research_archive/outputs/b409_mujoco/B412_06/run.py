@@ -1,0 +1,131 @@
+"""Simulation-only language-routed geometric placement after guarded hybrid lift."""
+import os, json, hashlib, traceback, types
+from pathlib import Path
+import numpy as np
+import mujoco
+from scipy.optimize import least_squares
+assert os.getenv('ACTIVE_SCALE')=='0.0' and not os.getenv('HARDWARE_APPROVED')
+B=Path.cwd()/'outputs/b409_mujoco'; OUT=B/'B412_06'; OUT.mkdir(parents=True,exist_ok=True)
+p=B/'B412_04/run.py'; source=p.read_text(); anchor='\nv=None\n'; assert source.count(anchor)==1
+prefix=source.split(anchor)[0]; assert prefix.count('\nsave()\n')==1
+prefix=prefix.replace('\nsave()\n','\n',1)
+g=types.ModuleType('b41204_defs'); exec(compile(prefix,str(p),'exec'),g.__dict__)
+prior=json.loads((B/'B412_04/B412_04_FINAL.json').read_text()); assert prior['status']=='LANGUAGE_CONTRAST_PASS'
+protected=dict(g.old.protected)
+for p in (B/'B412_04/B412_04_FINAL.json',B/'B412_04/run.py',g.MODEL): protected[p]=g.old.sha(p)
+summary=dict(stage='B412.06',status='STARTED',scope='guarded hybrid lift then explicit language-to-bin routing and geometric placement controller; not autonomous VLA placement',active_scale=0.,hardware=False,results=[])
+def save():
+    p=OUT/'B412_06_FINAL.json'; t=p.with_suffix('.tmp'); t.write_text(json.dumps(summary,indent=2)); t.replace(p)
+def place(c,direction):
+    m,d,w=c.m,c.d,c.w; fk=mujoco.MjData(m); trial=c.trial; clone=g.old.prev.v.clone_state
+    def gid(name):
+        i=mujoco.mj_name2id(m,mujoco.mjtObj.mjOBJ_GEOM,name); assert i>=0,name; return i
+    bins=[gid('b409_bin1_physical_floor'),gid('b386_visual_bin2_floor')]
+    cam=mujoco.mj_name2id(m,mujoco.mjtObj.mjOBJ_CAMERA,'front_cam'); assert cam>=0
+    # Camera-right axis; explicit symbolic router, not a learned goal selector.
+    right=d.cam_xmat[cam].reshape(3,3)[:,0]
+    bins.sort(key=lambda i: float(d.geom_xpos[i]@right)); goal_id=bins[direction=='right']; center=d.geom_xpos[goal_id].copy()
+    bin_index=1 if goal_id==gid('b409_bin1_physical_floor') else 2
+    walls=[gid(f'b386_visual_bin{bin_index}_{x}') for x in ('left','right','near','far')]
+    all_walls=[gid(f'b386_visual_bin{k}_{x}') for k in (1,2) for x in ('left','right','near','far')]
+    def extent(data,i): return np.abs(data.geom_xmat[i].reshape(3,3))@m.geom_size[i,:3]
+    wall_top=max(float(d.geom_xpos[i,2]+extent(d,i)[2]) for i in all_walls)
+    support_ids={i for i in range(m.ngeom) if int(m.geom_bodyid[i])==0 and (w.name(i) or '').startswith(('b409_table_','b409_bin1_physical_floor'))}
+    support_ids.add(goal_id)
+    def supports(data):
+        return [int(x.geom2) if int(x.geom1)==c.obj else int(x.geom1) for x in data.contact[:data.ncon] if c.obj in (int(x.geom1),int(x.geom2)) and int(m.geom_bodyid[int(x.geom2) if int(x.geom1)==c.obj else int(x.geom1)])==0]
+    def inside(data):
+        # Conservative footprint containment within the designated floor footprint.
+        return bool(np.all(np.abs(data.geom_xpos[c.obj,:2]-center[:2])+extent(data,c.obj)[:2] <= m.geom_size[goal_id,:2]-.004))
+    pos=d.geom_xpos[w.fid].copy(); rot=d.geom_xmat[w.fid].copy(); obj=d.geom_xpos[c.obj].copy(); jaw=float(d.ctrl[c.a[5]])
+    def gap(q):
+        fk.qpos[:]=d.qpos; fk.qpos[c.q[5]]=q; mujoco.mj_forward(m,fk); return np.linalg.norm(fk.geom_xpos[w.fid]-fk.geom_xpos[w.mid])
+    sign=-1 if gap(max(c.lo[5],jaw-.005))<gap(min(c.hi[5],jaw+.005)) else 1
+    trace=[]; row=dict(bin_index=bin_index,target_xy=center[:2].tolist(),camera_right_axis=right.tolist(),placement_pass=False,phase='TRANSFER',max_slip_mm=0.)
+    def valid(data,phase):
+        f,opp,support,bad=c.metrics(data); slip=float(np.linalg.norm(data.geom_xpos[c.obj]-data.geom_xpos[w.fid]-c.ref)*1000)
+        if bad or max(f)>12 or w.clearance(data)[0]<=0: return False,f,slip
+        ids=supports(data)
+        if any(i not in support_ids for i in ids): return False,f,slip
+        if phase=='TRANSFER' and ids: return False,f,slip
+        if phase in ('TRANSFER','LOWER') and (min(f)<.8 or not opp or slip>5): return False,f,slip
+        return True,f,slip
+    def step(target,phase):
+        nonlocal jaw
+        best=None
+        for dj in (0.,.00004,-.00004,.00012,-.00012,.0003,-.0003):
+            t=target.copy(); t[5]=np.clip(jaw+sign*dj,c.lo[5],c.hi[5]); clone(m,d,trial)
+            ok=True; cost=0.
+            for _ in range(3):
+                c.advance(trial,t); good,f,slip=valid(trial,phase)
+                if not good: ok=False; break
+                cost+=sum((x-1.4)**2 for x in f)
+            if ok and (best is None or cost<best[0]): best=(cost,t)
+        if best is None: raise RuntimeError('NO_SAFE_TRANSFER_ACTION')
+        clone(m,d,trial); c.advance(trial,best[1]); ok,f,slip=valid(trial,phase); assert ok
+        clone(m,trial,d); jaw=float(best[1][5]); row['max_slip_mm']=max(row['max_slip_mm'],slip)
+        trace.append(dict(phase=phase,object_xyz=d.geom_xpos[c.obj].tolist(),force_N=f,slip_mm=slip,target=best[1].tolist()))
+    def move(goal,phase):
+        start=d.geom_xpos[w.fid].copy(); n=max(1,int(np.ceil(np.linalg.norm(goal-start)/.0005)))
+        for idx in range(1,n+1):
+            targetpos=start+(goal-start)*idx/n; seed=d.qpos[c.q[:5]].copy()
+            def residual(x):
+                fk.qpos[:]=d.qpos; fk.qpos[c.q[:5]]=x; mujoco.mj_forward(m,fk)
+                return np.r_[fk.geom_xpos[w.fid]-targetpos,.035*(fk.geom_xmat[w.fid]-rot),.001*(x-seed)]
+            q=least_squares(residual,np.clip(seed,c.lo[:5],c.hi[:5]),bounds=(c.lo[:5],c.hi[:5]),max_nfev=60).x
+            if np.linalg.norm(residual(q)[:3])>.0005: raise RuntimeError('PLACEMENT_IK_ERROR')
+            bias=np.zeros(3)
+            for k in range(80):
+                step(np.r_[q,jaw],phase)
+                if phase=='LOWER' and goal_id in supports(d) and inside(d): return
+                err=targetpos-d.geom_xpos[w.fid]
+                trace[-1]['tracking_error_mm']=float(np.linalg.norm(err)*1000)
+                trace[-1]['waypoint']=idx
+                if k>=3 and np.linalg.norm(err)<=.0005: break
+                if k%4==3:
+                    bias=np.clip(bias+.5*err,-.004,.004)
+                    seed=d.qpos[c.q[:5]].copy()
+                    def compensated(x):
+                        fk.qpos[:]=d.qpos; fk.qpos[c.q[:5]]=x; mujoco.mj_forward(m,fk)
+                        return np.r_[fk.geom_xpos[w.fid]-targetpos-bias,.015*(fk.geom_xmat[w.fid]-rot),.001*(x-seed)]
+                    q=least_squares(compensated,np.clip(seed,c.lo[:5],c.hi[:5]),bounds=(c.lo[:5],c.hi[:5]),max_nfev=40).x
+            else:
+                row['tracking_failure']=dict(waypoint=idx,target_xyz=targetpos.tolist(),actual_xyz=d.geom_xpos[w.fid].tolist(),error_mm=float(np.linalg.norm(err)*1000),bias_mm=(bias*1000).tolist())
+                raise RuntimeError('PLACEMENT_TRACKING_TIMEOUT')
+            if idx%25==0: print('PLACEMENT_PROGRESS',c.ep,direction,phase,idx,n,flush=True)
+    try:
+        row['target_floor_collision_mask']=[int(m.geom_contype[goal_id]),int(m.geom_conaffinity[goal_id])]
+        # Rise until the full object clears both box walls, then transfer horizontally.
+        extra=max(0.,wall_top+.012-(obj[2]-extent(d,c.obj)[2]))
+        move(pos+np.array([0.,0.,extra]),'TRANSFER')
+        goal=d.geom_xpos[w.fid].copy(); goal[:2]+=center[:2]-d.geom_xpos[c.obj,:2]; move(goal,'TRANSFER')
+        row['phase']='LOWER'; goal=d.geom_xpos[w.fid].copy(); goal[2]+=center[2]+extent(d,goal_id)[2]+extent(d,c.obj)[2]-.001-d.geom_xpos[c.obj,2]; move(goal,'LOWER')
+        assert goal_id in supports(d) and inside(d),'NO_TARGET_SUPPORT'
+        row['phase']='RELEASE'; arm=d.ctrl[c.a].copy(); stable=0
+        for i in range(800):
+            arm[5]=np.clip(arm[5]-sign*.0005,c.lo[5],c.hi[5]); clone(m,d,trial); c.advance(trial,arm)
+            ok,f,_=valid(trial,'RELEASE'); assert ok,'RELEASE_UNSAFE'; clone(m,trial,d)
+            supported=goal_id in supports(d) and inside(d); speed=float(np.linalg.norm(d.cvel[w.object_body][3:])); stable=stable+1 if supported and max(f)<.05 and speed<.01 else 0
+            trace.append(dict(phase='RELEASE',object_xyz=d.geom_xpos[c.obj].tolist(),force_N=f,speed=speed,target=arm.tolist()))
+            if stable>=40: break
+        row['placement_pass']=stable>=40; row['stable_release_steps']=stable; row['status']='PLACEMENT_PASS' if row['placement_pass'] else 'RELEASE_TIMEOUT'
+    except Exception as e: row.update(status='FAIL',reason=str(e))
+    row['final_object_xyz']=d.geom_xpos[c.obj].tolist(); row['final_inside']=inside(d); row['steps']=len(trace); (OUT/f'EP{c.ep}_{direction}_placement_trace.json').write_text(json.dumps(trace)); return row
+v=None
+try:
+    model=g.h.PPO.load(str(g.MODEL),device='cpu'); v=g.Vision(); v.load_vla()
+    # First validate both language routes on EP18; bounded scope, no training.
+    c=g.old.Case(18)
+    for direction in ('right','left'):
+        g.TASK=f'Pick up the object and place it on the {direction}.'; g.torch.manual_seed(41205); np.random.seed(41205)
+        lift=g.run(c,v,model,True); lift.pop('applied_vla',None); lift.pop('language_probes',None)
+        row=dict(episode_id=18,direction=direction,lift=lift); summary['results'].append(row); save()
+        if lift['success']: row.update(place(c,direction))
+        else: row.update(status='LIFT_FAILED',placement_pass=False)
+        print('PLACEMENT_RESULT',json.dumps(row),flush=True); save()
+    summary['placement_pass_count']=sum(r.get('placement_pass',False) for r in summary['results']); summary['status']='PLACEMENT_PASS' if summary['placement_pass_count']==2 else 'PLACEMENT_INCOMPLETE'
+except Exception as e: summary.update(status='BLOCKED',error=repr(e),traceback=traceback.format_exc()); traceback.print_exc()
+finally:
+    if v:
+        for r in v.renderers.values(): r.close()
+    summary['frozen_unchanged']=all(g.old.sha(p)==digest for p,digest in protected.items()); save(); print(json.dumps(summary,indent=2),flush=True); assert summary['frozen_unchanged']

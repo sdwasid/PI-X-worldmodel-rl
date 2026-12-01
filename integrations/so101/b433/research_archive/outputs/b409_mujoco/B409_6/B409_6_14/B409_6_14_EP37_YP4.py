@@ -1,0 +1,1283 @@
+import os
+import sys
+import json
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import mujoco
+import pyarrow.parquet as pq
+
+assert os.environ.get("ACTIVE_SCALE") == "0.0"
+SUBSTEPS = 30
+
+
+ROOT = Path("outputs/b386_mujoco/b386_9_84")
+
+SCENE = Path("/home/pc-workzl/Projects/SO101-ACT-Residual-PPO/outputs/b409_mujoco/B409_4/scene_b409_bin1_physical.xml")
+
+DATA = (
+    Path.home()
+    / ".cache/huggingface/lerobot/local"
+    / "so101_pick_place_left_to_right_final75"
+    / "data/chunk-000/file-000.parquet"
+)
+
+OUT = Path("/home/pc-workzl/Projects/SO101-ACT-Residual-PPO/outputs/b409_mujoco/B409_6/B409_6_14/YP4/EP37")
+OUT.mkdir(parents=True, exist_ok=True)
+
+EXPECTED_HASH = os.environ["B386_EXPECTED_HASH"]
+
+assert SCENE.is_file()
+assert DATA.is_file()
+
+scene_hash = hashlib.sha256(SCENE.read_bytes()).hexdigest()
+assert scene_hash == EXPECTED_HASH, "SCENE_HASH_MISMATCH"
+
+sys.path.insert(0, str(Path("outputs/b379_mujoco").resolve()))
+from b379_act_sim_adapter import act_to_mujoco
+
+NAMES = [
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll",
+    "gripper",
+]
+
+
+def quat_to_mat(q):
+    w, x, y, z = np.asarray(q, dtype=float)
+    return np.array([
+        [1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
+        [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
+        [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)],
+    ], dtype=float)
+
+print("========== B388.5 GAP50 DYNAMIC REPLAY ==========")
+print("MUJOCO:", mujoco.__version__)
+print("SCENE_HASH: PASS")
+print("ACTIVE_SCALE:", os.environ["ACTIVE_SCALE"])
+
+# --------------------------------------------------
+# 1. LOAD ACT EPISODE
+# --------------------------------------------------
+
+table = pq.read_table(
+    DATA,
+    columns=[
+        "episode_index",
+        "frame_index",
+        "observation.state",
+        "action",
+    ],
+)
+
+eps = np.asarray(table["episode_index"].to_numpy(), dtype=int)
+frames = np.asarray(table["frame_index"].to_numpy(), dtype=int)
+
+indices = np.flatnonzero(eps == 37)
+indices = indices[np.argsort(frames[indices])]
+
+assert len(indices) == 359, f"FRAME_COUNT={len(indices)}"
+
+states = np.asarray([
+    table["observation.state"][int(i)].as_py()
+    for i in indices
+], dtype=float)
+
+actions = np.asarray([
+    table["action"][int(i)].as_py()
+    for i in indices
+], dtype=float)
+
+assert states.shape == (359, 6)
+assert actions.shape == (359, 6)
+assert np.isfinite(states).all()
+assert np.isfinite(actions).all()
+
+print("\n========== 1. DATA ==========")
+print("EPISODE: 37")
+print("FRAMES:", len(actions))
+print("STATE:", states.shape)
+print("ACTION:", actions.shape)
+
+# --------------------------------------------------
+# 2. LOAD B386.70 CANDIDATE MODEL
+# --------------------------------------------------
+
+m = mujoco.MjModel.from_xml_path(str(SCENE))
+
+m.opt.timestep = 0.0025
+m.opt.iterations = 10
+
+# B409.6.4: apply solref to object and floor.
+_object_gid = mujoco.mj_name2id(
+    m, mujoco.mjtObj.mjOBJ_GEOM, "b386_object_geom"
+)
+assert _object_gid >= 0, "B409_OBJECT_GEOM_MISSING"
+
+_floor_ids = []
+for _gid in range(m.ngeom):
+    _name = (
+        mujoco.mj_id2name(
+            m, mujoco.mjtObj.mjOBJ_GEOM, _gid
+        ) or ""
+    )
+    if "floor" in _name.lower():
+        _floor_ids.append(_gid)
+
+assert _floor_ids, "B409_FLOOR_GEOM_MISSING"
+
+for _gid in [_object_gid] + _floor_ids:
+    m.geom_solref[_gid, 0] = 0.01
+
+assert abs(m.opt.timestep - 0.0025) < 1e-12
+assert m.opt.iterations == 10
+
+print("B409_TIMESTEP:", m.opt.timestep)
+print("B409_ITERATIONS:", m.opt.iterations)
+print("B409_SOLREF:", 0.01)
+print("B409_FLOOR_GEOMS:", len(_floor_ids))
+
+
+# B388.5: Disable gripper assembly mesh collisions only.
+# Visual meshes remain visible. Primitive contact proxies remain active.
+
+_b388_target_bodies = {
+    "gripper",
+    "moving_jaw_so101_v1",
+}
+
+_b388_disabled_meshes = []
+
+_b388_proxy_names = {
+    "fixed_jaw_box3",
+    "fixed_jaw_sph_tip1",
+    "moving_jaw_box1",
+    "moving_jaw_sph_tip1",
+}
+
+_b388_proxy_before = {}
+
+for _gid in range(m.ngeom):
+    _gname = mujoco.mj_id2name(
+        m, mujoco.mjtObj.mjOBJ_GEOM, _gid
+    ) or ""
+
+    if _gname in _b388_proxy_names:
+        _b388_proxy_before[_gname] = (
+            int(m.geom_contype[_gid]),
+            int(m.geom_conaffinity[_gid]),
+        )
+
+for _gid in range(m.ngeom):
+    if int(m.geom_type[_gid]) != int(
+        mujoco.mjtGeom.mjGEOM_MESH
+    ):
+        continue
+
+    _bid = int(m.geom_bodyid[_gid])
+    _body_name = mujoco.mj_id2name(
+        m, mujoco.mjtObj.mjOBJ_BODY, _bid
+    ) or ""
+
+    if _body_name not in _b388_target_bodies:
+        continue
+
+    _mid = int(m.geom_dataid[_gid])
+    _mesh_name = mujoco.mj_id2name(
+        m, mujoco.mjtObj.mjOBJ_MESH, _mid
+    ) or ""
+
+    _b388_disabled_meshes.append({
+        "geom_id": _gid,
+        "body": _body_name,
+        "mesh": _mesh_name,
+    })
+
+    m.geom_contype[_gid] = 0
+    m.geom_conaffinity[_gid] = 0
+
+assert _b388_disabled_meshes, "NO_GRIPPER_MESH_FOUND"
+
+for _name, _before in _b388_proxy_before.items():
+    _pid = mujoco.mj_name2id(
+        m, mujoco.mjtObj.mjOBJ_GEOM, _name
+    )
+    assert _pid >= 0, _name
+
+    _after = (
+        int(m.geom_contype[_pid]),
+        int(m.geom_conaffinity[_pid]),
+    )
+
+    assert _after == _before, (
+        f"PROXY_COLLISION_CHANGED: {_name}"
+    )
+
+print("\n========== B388.5 COLLISION ABLATION ==========")
+for _item in _b388_disabled_meshes:
+    print("DISABLED MESH:", _item)
+
+print("PRESERVED PRIMITIVE PROXIES:", _b388_proxy_before)
+print("VISUAL MESHES: PRESERVED")
+print("OTHER ROBOT GEOMETRY: UNCHANGED")
+
+
+d = mujoco.MjData(m)
+
+assert m.nu == 6
+assert m.nq == 13
+
+def get_id(kind, name):
+    idx = mujoco.mj_name2id(m, kind, name)
+    assert idx >= 0, f"MISSING: {name}"
+    return int(idx)
+
+jids = [
+    get_id(mujoco.mjtObj.mjOBJ_JOINT, n)
+    for n in NAMES
+]
+
+aids = np.array([
+    get_id(mujoco.mjtObj.mjOBJ_ACTUATOR, n)
+    for n in NAMES
+])
+
+qids = np.array([
+    int(m.jnt_qposadr[j])
+    for j in jids
+])
+
+for name, jid, aid in zip(NAMES, jids, aids):
+    assert int(m.actuator_trnid[aid, 0]) == jid, name
+
+object_gid = get_id(
+    mujoco.mjtObj.mjOBJ_GEOM,
+    "b386_object_geom"
+)
+
+fixed_pad_gid = get_id(
+    mujoco.mjtObj.mjOBJ_GEOM,
+    "fixed_jaw_sph_tip3"
+)
+
+moving_pad_gid = get_id(
+    mujoco.mjtObj.mjOBJ_GEOM,
+    "moving_jaw_sph_tip3"
+)
+
+# ========== B390.3 CONTACT PAD SIZE ==========
+PAD_RADIUS_MM = 3.0
+for gid, name in [
+    (fixed_pad_gid, "fixed_jaw_sph_tip3"),
+    (moving_pad_gid, "moving_jaw_sph_tip3"),
+]:
+    assert m.geom_type[gid] == int(
+        mujoco.mjtGeom.mjGEOM_SPHERE
+    ), f"NOT_A_SPHERE: {name}"
+
+    m.geom_size[gid, 0] = PAD_RADIUS_MM / 1000.0
+
+print("B390.3 PAD RADIUS MM:", PAD_RADIUS_MM)
+print("FIXED PAD RADIUS:", m.geom_size[fixed_pad_gid, 0])
+print("MOVING PAD RADIUS:", m.geom_size[moving_pad_gid, 0])
+
+
+fixed_body = get_id(
+    mujoco.mjtObj.mjOBJ_BODY,
+    "gripper"
+)
+
+moving_body = get_id(
+    mujoco.mjtObj.mjOBJ_BODY,
+    "moving_jaw_so101_v1"
+)
+
+jaw_bodies = {fixed_body, moving_body}
+pad_ids = {fixed_pad_gid, moving_pad_gid}
+
+# Confirm collision proxy configuration.
+for name in [
+    "moving_jaw_box2",
+    "moving_jaw_box3",
+]:
+    gid = get_id(mujoco.mjtObj.mjOBJ_GEOM, name)
+    assert m.geom_contype[gid] == 0
+    assert m.geom_conaffinity[gid] == 0
+
+print("\n========== 2. COLLISION MODEL ==========")
+print("FIXED PAD:", fixed_pad_gid)
+print("MOVING PAD:", moving_pad_gid)
+print("BOX2/BOX3: DISABLED")
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+# B390.3: PAD-ONLY GRIPPER COLLISION
+# --------------------------------------------------
+
+pad_ids = {
+    int(fixed_pad_gid),
+    int(moving_pad_gid),
+}
+
+assert len(pad_ids) == 2
+
+pad_body_ids = {
+    int(m.geom_bodyid[gid])
+    for gid in pad_ids
+}
+
+assert len(pad_body_ids) == 2
+
+disabled_gripper_geom_names = []
+
+for gid in range(m.ngeom):
+
+    body_id = int(m.geom_bodyid[gid])
+
+    if body_id not in pad_body_ids:
+        continue
+
+    if gid in pad_ids:
+        continue
+
+    name = mujoco.mj_id2name(
+        m,
+        mujoco.mjtObj.mjOBJ_GEOM,
+        gid,
+    ) or str(gid)
+
+    m.geom_contype[gid] = 0
+    m.geom_conaffinity[gid] = 0
+
+    disabled_gripper_geom_names.append(name)
+
+for gid in pad_ids:
+    assert int(m.geom_contype[gid]) != 0
+    assert int(m.geom_conaffinity[gid]) != 0
+
+print("\\n========== B390.3 PAD-ONLY COLLISION ==========")
+print("FIXED PAD:", fixed_pad_gid)
+print("MOVING PAD:", moving_pad_gid)
+print("DISABLED NONPAD GEOMS:", disabled_gripper_geom_names)
+print("PAD COLLISION: PRESERVED")
+print("ENVIRONMENT COLLISION: UNCHANGED")
+
+# B409.6.13: restore fingertip sphere contacts in memory only.
+b613_fixed_ids = set()
+b613_moving_ids = set()
+
+for side, bucket in [
+    ("fixed", b613_fixed_ids),
+    ("moving", b613_moving_ids),
+]:
+    for index in (1, 2, 3):
+
+        name = f"{side}_jaw_sph_tip{index}"
+        gid = mujoco.mj_name2id(
+            m,
+            mujoco.mjtObj.mjOBJ_GEOM,
+            name,
+        )
+
+        assert gid >= 0, f"MISSING_TIP: {name}"
+
+        assert int(m.geom_type[gid]) == int(
+            mujoco.mjtGeom.mjGEOM_SPHERE
+        ), f"NOT_SPHERE: {name}"
+
+        expected_body = (
+            fixed_body if side == "fixed" else moving_body
+        )
+        assert int(m.geom_bodyid[gid]) == expected_body
+
+        m.geom_contype[gid] = 1
+        m.geom_conaffinity[gid] = 1
+
+        bucket.add(int(gid))
+
+assert len(b613_fixed_ids) == 3
+assert len(b613_moving_ids) == 3
+
+print("B613_FIXED_PAD_IDS:", sorted(b613_fixed_ids))
+print("B613_MOVING_PAD_IDS:", sorted(b613_moving_ids))
+print("B613_PHYSICAL_CONTACTS: ENABLED")
+print("B613_XML_MODIFIED: NO")
+
+
+# 3. INITIALIZE ROBOT AND OBJECT
+# --------------------------------------------------
+
+
+# B390.3: isolate moving-pad friction
+assert os.environ.get("ACTIVE_SCALE") == "0.0"
+
+for geom_name, friction in [
+    ("fixed_jaw_sph_tip3", 1.0),
+    ("moving_jaw_sph_tip3", 2.0),
+    ("b386_object_geom", 1.0),
+]:
+    gid = mujoco.mj_name2id(
+        m, mujoco.mjtObj.mjOBJ_GEOM, geom_name
+    )
+    assert gid >= 0, f"GEOM_NOT_FOUND: {geom_name}"
+
+    m.geom_friction[gid, 0] = friction
+
+    print(
+        "B390.3 FRICTION:",
+        geom_name,
+        m.geom_friction[gid].tolist()
+    )
+
+mujoco.mj_resetData(m, d)
+
+# ACT observation state -> MuJoCo control coordinates.
+q0 = np.asarray(act_to_mujoco(states[0], m), dtype=float)
+
+assert q0.shape == (6,)
+assert np.isfinite(q0).all()
+
+d.qpos[qids] = q0
+d.qvel[:] = 0
+d.ctrl[aids] = q0
+
+# B389.6: isolated object-local Y offset experiment
+# Offset: 0.0 mm
+
+OBJECT_OFFSET_LOCAL_MM = np.array(
+    [0.0, 4.0, 0.0],
+    dtype=float,
+)
+
+# Locate the object's free joint.
+object_body_id = int(m.geom_bodyid[object_gid])
+object_free_joint_id = int(m.body_jntadr[object_body_id])
+object_qposadr = int(m.jnt_qposadr[object_free_joint_id])
+
+assert int(m.jnt_type[object_free_joint_id]) == int(
+    mujoco.mjtJoint.mjJNT_FREE
+)
+
+# Preserve the original XML pose for reporting.
+object_xml_qpos_original = d.qpos[
+    object_qposadr:object_qposadr + 7
+].copy()
+
+# Convert object-local offset into world coordinates.
+offset_local_m = OBJECT_OFFSET_LOCAL_MM / 1000.0
+
+quat = d.qpos[
+    object_qposadr + 3:object_qposadr + 7
+].copy()
+
+qw = float(quat[0])
+qv = quat[1:]
+
+offset_world_m = (
+    offset_local_m
+    + 2.0 * np.cross(
+        qv,
+        np.cross(qv, offset_local_m) + qw * offset_local_m,
+    )
+)
+
+# Modify MuJoCo memory only.
+d.qpos[
+    object_qposadr:object_qposadr + 3
+] += offset_world_m
+
+print("B390.3 OFFSET LABEL: pad_only_y_pos2mm")
+print("OBJECT_OFFSET_LOCAL_MM:", OBJECT_OFFSET_LOCAL_MM.tolist())
+print("OBJECT_OFFSET_WORLD_MM:", (offset_world_m * 1000).tolist())
+
+mujoco.mj_forward(m, d)
+
+object_initial_xml = object_xml_qpos_original.copy()
+
+# Let the robot and object settle.
+for _ in range(100):
+    mujoco.mj_step(m, d)
+
+object_start = d.geom_xpos[object_gid].copy()
+start_z = float(object_start[2])
+
+print("\n========== 3. INITIAL POSE ==========")
+print("ROBOT_Q0:", q0.tolist())
+print("OBJECT_XML_QPOS:", object_initial_xml.tolist())
+print("OBJECT_SETTLED:", object_start.tolist())
+
+# --------------------------------------------------
+# 4. DYNAMIC ACT REPLAY
+# --------------------------------------------------
+
+records = []
+tracking_errors = []
+
+pad_frames = {
+    "fixed": 0,
+    "moving": 0,
+    "both": 0,
+}
+
+jaw_contact_frames = 0
+nonpad_jaw_frames = 0
+support_contact_frames = 0
+other_contact_frames = 0
+
+max_force = 0.0
+object_max_z = start_z
+finite = True
+
+# B389.2: balanced bilateral force latch
+MIN_PAD_FORCE_N = 8.0
+MAX_PAD_FORCE_RATIO = 2.0
+STABLE_CONTACT_FRAMES = 3
+POST_LATCH_CLOSE_BIAS_RAD = 0.0
+
+gripper_latched = False
+gripper_latch_step = None
+gripper_latch_target = None
+
+gripper_latch_anchor_local = None
+fixed_pad_anchor_object_local = None
+moving_pad_anchor_object_local = None
+max_fixed_pad_material_slip_mm = 0.0
+max_moving_pad_material_slip_mm = 0.0
+
+gripper_latch_object_xyz = None
+object_displacement_at_latch_mm = None
+
+balanced_contact_streak = 0
+max_relative_slip_mm = 0.0
+
+# B409.6.11 guarded grasp-and-lift state machine.
+B611_HOLD_FRAMES = 10
+B611_LIFT_HEIGHT_M = 0.060
+B611_LIFT_SPEED_M_PER_FRAME = 0.001
+B611_MAX_SLIP_MM = 5.0
+B611_MAX_DQ_RAD = 0.012
+
+b611_phase = "APPROACH"
+b611_abort_reason = None
+b611_hold_frames = 0
+b611_loss_streak = 0
+b611_lift_reference = None
+b611_lift_progress = 0.0
+b611_max_lift_progress = 0.0
+b611_lift_start_object_z = None
+b612_hold_q = None
+b611_max_object_rise_mm = 0.0
+b611_phase_counts = {}
+
+
+
+def shoulder_pan_offset(frame):
+    return 0.0
+
+
+for step, action in enumerate(actions):
+
+    ctrl = np.asarray(
+        act_to_mujoco(action, m),
+        dtype=float,
+    ).reshape(-1)
+
+    assert ctrl.shape == (6,)
+    assert np.isfinite(ctrl).all()
+
+    # ACT is used only before a verified grasp.
+    # All post-latch commands are guarded and simulation-only.
+    if gripper_latched:
+        ctrl[5] = gripper_latch_target - (
+            0.0 if b611_phase in ("HOLD", "LIFT") else 0.0
+        )
+
+        if b611_phase == "HOLD":
+            assert b612_hold_q is not None
+            ctrl[:5] = b612_hold_q.copy()
+
+        elif b611_phase in ("ABORT", "COMPLETE"):
+            ctrl[:5] = d.qpos[qids[:5]].copy()
+
+        elif b611_phase == "LIFT":
+            assert b611_lift_reference is not None
+
+            ee = d.xpos[fixed_body].copy()
+            target = b611_lift_reference.copy()
+            target[2] += b611_lift_progress
+
+            error = target - ee
+            error = np.clip(error, -0.003, 0.003)
+
+            jacp = np.zeros((3, m.nv))
+            jacr = np.zeros((3, m.nv))
+
+            mujoco.mj_jacBody(
+                m, d, jacp, jacr, fixed_body
+            )
+
+            dofs = [
+                int(m.jnt_dofadr[j])
+                for j in jids[:5]
+            ]
+
+            J = jacp[:, dofs]
+
+            assert np.isfinite(J).all()
+
+            damping = 0.01
+
+            dq = J.T @ np.linalg.solve(
+                J @ J.T + damping**2 * np.eye(3),
+                error,
+            )
+
+            dq = np.clip(
+                dq,
+                -B611_MAX_DQ_RAD,
+                B611_MAX_DQ_RAD,
+            )
+
+            q_target = d.qpos[qids[:5]].copy() + dq
+
+            for i in range(5):
+                jid = int(jids[i])
+                aid = int(aids[i])
+
+                if m.jnt_limited[jid]:
+                    lo, hi = m.jnt_range[jid]
+                    q_target[i] = np.clip(q_target[i], lo, hi)
+
+                if m.actuator_ctrllimited[aid]:
+                    lo, hi = m.actuator_ctrlrange[aid]
+                    q_target[i] = np.clip(q_target[i], lo, hi)
+
+            ctrl[:5] = q_target
+
+        # Do not modify the gripper beyond the verified latch target.
+        aid = int(aids[5])
+        if m.actuator_ctrllimited[aid]:
+            lo, hi = m.actuator_ctrlrange[aid]
+            ctrl[5] = np.clip(ctrl[5], lo, hi)
+
+
+    ctrl[0] += np.deg2rad(
+        shoulder_pan_offset(step + 1)
+    )
+    d.ctrl[aids] = ctrl
+
+    for _ in range(SUBSTEPS):
+        mujoco.mj_step(m, d)
+
+    actual = d.qpos[qids].copy()
+    desired = d.ctrl[aids].copy()
+
+    if not np.isfinite(actual).all():
+        finite = False
+        print("NONFINITE_STATE_AT:", step)
+        break
+
+    err_deg = np.rad2deg(actual - desired)
+    tracking_errors.append(err_deg)
+
+    object_xyz = d.geom_xpos[object_gid].copy()
+    object_max_z = max(object_max_z, float(object_xyz[2]))
+
+    fixed_xyz = d.geom_xpos[fixed_pad_gid].copy()
+    moving_xyz = d.geom_xpos[moving_pad_gid].copy()
+
+    jaw_gap = float(
+        np.linalg.norm(fixed_xyz - moving_xyz) * 1000
+    )
+
+    contacts = []
+    fixed_hit = False
+    moving_hit = False
+    nonpad_hit = False
+    support_hit = False
+    other_hit = False
+
+    fixed_pad_force = 0.0
+    moving_pad_force = 0.0
+
+    # B386 diagnostic: complete contacts and actuator loads
+    contact_pairs = []
+
+    actuator_force = d.actuator_force[aids].copy()
+
+    joint_dof_ids = np.array(
+        [int(m.jnt_dofadr[j]) for j in jids],
+        dtype=int,
+    )
+
+    joint_actuator_torque = d.qfrc_actuator[
+        joint_dof_ids
+    ].copy()
+
+    joint_constraint_torque = d.qfrc_constraint[
+        joint_dof_ids
+    ].copy()
+
+    force_limited = [
+        bool(m.actuator_forcelimited[int(a)])
+        for a in aids
+    ]
+
+    force_ranges = [
+        m.actuator_forcerange[int(a)].tolist()
+        for a in aids
+    ]
+
+    force_limit_ratio = []
+
+    for i, aid in enumerate(aids):
+        limit = max(abs(force_ranges[i][0]),
+                    abs(force_ranges[i][1]))
+
+        if force_limited[i] and limit > 0:
+            force_limit_ratio.append(
+                float(abs(actuator_force[i]) / limit)
+            )
+        else:
+            force_limit_ratio.append(None)
+
+    object_body_id = int(m.geom_bodyid[object_gid])
+    object_free_joint_id = int(m.body_jntadr[object_body_id])
+    object_qposadr = int(m.jnt_qposadr[object_free_joint_id])
+
+    object_quaternion = d.qpos[
+        object_qposadr + 3:object_qposadr + 7
+    ].copy()
+
+    for ci in range(d.ncon):
+        contact = d.contact[ci]
+
+        gid1 = int(contact.geom1)
+        gid2 = int(contact.geom2)
+
+        name1 = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_GEOM, gid1
+            ) or f"geom_{gid1}"
+        )
+
+        name2 = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_GEOM, gid2
+            ) or f"geom_{gid2}"
+        )
+
+        contact_force = np.zeros(6)
+        mujoco.mj_contactForce(m, d, ci, contact_force)
+
+        contact_pairs.append({
+            "geom1": name1,
+            "geom2": name2,
+            "distance_mm": round(
+                float(contact.dist * 1000), 4
+            ),
+            "normal_force_N": round(
+                abs(float(contact_force[0])), 4
+            ),
+        })
+
+    for k in range(d.ncon):
+        c = d.contact[k]
+
+        g1 = int(c.geom1)
+        g2 = int(c.geom2)
+
+        if g1 == object_gid:
+            other = g2
+        elif g2 == object_gid:
+            other = g1
+        else:
+            continue
+
+        body_id = int(m.geom_bodyid[other])
+
+        body_name = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_BODY, body_id
+            ) or f"body_{body_id}"
+        )
+
+        geom_name = (
+            mujoco.mj_id2name(
+                m, mujoco.mjtObj.mjOBJ_GEOM, other
+            ) or f"geom_{other}"
+        )
+
+        force = np.zeros(6)
+        mujoco.mj_contactForce(m, d, k, force)
+
+        normal_force = abs(float(force[0]))
+        max_force = max(max_force, normal_force)
+
+        if other in b613_fixed_ids:
+            fixed_hit = True
+            fixed_pad_force = max(
+                fixed_pad_force, normal_force
+            )
+
+        elif other in b613_moving_ids:
+            moving_hit = True
+            moving_pad_force = max(
+                moving_pad_force, normal_force
+            )
+
+        elif body_id in jaw_bodies:
+            nonpad_hit = True
+
+        elif (
+            body_name == "world"
+            or any(
+                token in (body_name + geom_name).lower()
+                for token in ["floor", "table", "bin"]
+            )
+        ):
+            support_hit = True
+
+        else:
+            other_hit = True
+
+        contacts.append({
+            "geom": geom_name,
+            "body": body_name,
+            "distance_mm": round(float(c.dist) * 1000, 4),
+            "normal_force_N": round(normal_force, 4),
+        })
+
+    if fixed_hit:
+        pad_frames["fixed"] += 1
+
+    if moving_hit:
+        pad_frames["moving"] += 1
+
+    if fixed_hit and moving_hit:
+        pad_frames["both"] += 1
+
+    if fixed_hit or moving_hit:
+        jaw_contact_frames += 1
+
+    if nonpad_hit:
+        nonpad_jaw_frames += 1
+
+    if support_hit:
+        support_contact_frames += 1
+
+    if other_hit:
+        other_contact_frames += 1
+
+    # B389.2: balanced bilateral force latch
+    if not gripper_latched:
+
+        min_force = min(
+            float(fixed_pad_force),
+            float(moving_pad_force),
+        )
+
+        max_pad_force = max(
+            float(fixed_pad_force),
+            float(moving_pad_force),
+        )
+
+        force_ratio = max_pad_force / max(min_force, 1e-9)
+
+        balanced_now = (
+            fixed_hit
+            and moving_hit
+            and min_force >= MIN_PAD_FORCE_N
+            and force_ratio <= MAX_PAD_FORCE_RATIO
+        )
+
+        if balanced_now:
+            balanced_contact_streak += 1
+        else:
+            balanced_contact_streak = 0
+
+        if balanced_contact_streak >= STABLE_CONTACT_FRAMES:
+
+            gripper_latched = True
+            gripper_latch_step = step + 1
+            gripper_latch_target = (
+            float(d.ctrl[aids[5]])
+            - POST_LATCH_CLOSE_BIAS_RAD
+        )
+
+            R = d.xmat[fixed_body].reshape(3, 3)
+
+            gripper_latch_anchor_local = (
+                R.T @ (object_xyz - d.xpos[fixed_body])
+            )
+
+            gripper_latch_object_xyz = object_xyz.copy()
+
+            b611_phase = "HOLD"
+            b611_hold_frames = 0
+            b611_loss_streak = 0
+            b611_lift_reference = d.xpos[fixed_body].copy()
+            b611_lift_start_object_z = float(object_xyz[2])
+            b612_hold_q = d.qpos[qids[:5]].copy()
+
+
+            R_obj_latch = quat_to_mat(object_quaternion)
+
+            fixed_pad_anchor_object_local = (
+                R_obj_latch.T @ (fixed_xyz - object_xyz)
+            )
+
+            moving_pad_anchor_object_local = (
+                R_obj_latch.T @ (moving_xyz - object_xyz)
+            )
+
+
+            object_displacement_at_latch_mm = float(
+                np.linalg.norm(object_xyz - object_start) * 1000
+            )
+
+            print(
+                "B389.2 GRIPPER_LATCHED:",
+                gripper_latch_step,
+                "FIXED_FORCE_N:", fixed_pad_force,
+                "MOVING_FORCE_N:", moving_pad_force,
+                "FORCE_RATIO:", round(force_ratio, 3),
+                "PRE_LATCH_DISPLACEMENT_MM:",
+                round(object_displacement_at_latch_mm, 3),
+            )
+
+    # Measure object translation relative to gripper frame.
+    relative_slip_mm = None
+
+    if (
+        gripper_latched
+        and gripper_latch_anchor_local is not None
+    ):
+        R = d.xmat[fixed_body].reshape(3, 3)
+
+        current_local = (
+            R.T @ (object_xyz - d.xpos[fixed_body])
+        )
+
+        relative_slip_mm = float(
+            np.linalg.norm(
+                current_local - gripper_latch_anchor_local
+            ) * 1000
+        )
+
+        max_relative_slip_mm = max(
+            max_relative_slip_mm,
+            relative_slip_mm,
+        )
+
+
+    fixed_pad_material_slip_mm = None
+    moving_pad_material_slip_mm = None
+
+    if (
+        gripper_latched
+        and fixed_pad_anchor_object_local is not None
+        and moving_pad_anchor_object_local is not None
+    ):
+        R_obj_now = quat_to_mat(object_quaternion)
+
+        fixed_now_local = (
+            R_obj_now.T @ (fixed_xyz - object_xyz)
+        )
+
+        moving_now_local = (
+            R_obj_now.T @ (moving_xyz - object_xyz)
+        )
+
+        fixed_pad_material_slip_mm = float(
+            np.linalg.norm(
+                fixed_now_local - fixed_pad_anchor_object_local
+            ) * 1000
+        )
+
+        moving_pad_material_slip_mm = float(
+            np.linalg.norm(
+                moving_now_local - moving_pad_anchor_object_local
+            ) * 1000
+        )
+
+        max_fixed_pad_material_slip_mm = max(
+            max_fixed_pad_material_slip_mm,
+            fixed_pad_material_slip_mm
+        )
+
+        max_moving_pad_material_slip_mm = max(
+            max_moving_pad_material_slip_mm,
+            moving_pad_material_slip_mm
+        )
+
+
+    # B409.6.11: verify contacts before and during lift.
+    if gripper_latched:
+
+        both_now = bool(fixed_hit and moving_hit)
+
+        if not both_now:
+            b611_loss_streak += 1
+        else:
+            b611_loss_streak = 0
+
+        if (
+            relative_slip_mm is not None
+            and relative_slip_mm > B611_MAX_SLIP_MM
+        ):
+            b611_phase = "ABORT"
+            if b611_abort_reason is None:
+                b611_abort_reason = "SLIP_GT_5MM"
+
+        if b611_loss_streak >= 2:
+            b611_phase = "ABORT"
+            if b611_abort_reason is None:
+                b611_abort_reason = "BOTH_CONTACT_LOST_2_FRAMES"
+
+        if b611_phase == "HOLD":
+            b611_hold_frames += 1
+
+            if b611_hold_frames >= B611_HOLD_FRAMES:
+                b611_phase = "LIFT"
+                b611_lift_reference = d.xpos[fixed_body].copy()
+
+        elif b611_phase == "LIFT":
+            b611_lift_progress = min(
+                B611_LIFT_HEIGHT_M,
+                b611_lift_progress
+                + B611_LIFT_SPEED_M_PER_FRAME,
+            )
+
+            b611_max_lift_progress = max(
+                b611_max_lift_progress,
+                b611_lift_progress,
+            )
+
+            if (
+                b611_lift_start_object_z is not None
+                and np.isfinite(object_xyz[2])
+            ):
+                rise = (
+                    float(object_xyz[2])
+                    - b611_lift_start_object_z
+                ) * 1000.0
+
+                b611_max_object_rise_mm = max(
+                    b611_max_object_rise_mm,
+                    rise,
+                )
+
+            if (
+                b611_lift_progress >= B611_LIFT_HEIGHT_M
+                and (
+                    d.xpos[fixed_body][2]
+                    >= b611_lift_reference[2]
+                    + B611_LIFT_HEIGHT_M - 0.003
+                )
+            ):
+                b611_phase = "COMPLETE"
+
+    b611_phase_counts[b611_phase] = (
+        b611_phase_counts.get(b611_phase, 0) + 1
+    )
+
+    records.append({
+        "step": step + 1,
+        "b611_phase": b611_phase,
+        "b611_abort_reason": b611_abort_reason,
+        "b611_lift_progress_mm": b611_lift_progress * 1000,
+
+        "object_xyz": object_xyz.tolist(),
+        "jaw_gap_mm": jaw_gap,
+        "fixed_pad_force_N": fixed_pad_force,
+        "moving_pad_force_N": moving_pad_force,
+        "gripper_latched": gripper_latched,
+        "gripper_latch_target_rad": gripper_latch_target,
+        "relative_slip_mm": relative_slip_mm,
+        "fixed_pad_material_slip_mm": fixed_pad_material_slip_mm,
+        "moving_pad_material_slip_mm": moving_pad_material_slip_mm,
+
+        "fixed_pad_contact": fixed_hit,
+        "moving_pad_contact": moving_hit,
+        "nonpad_jaw_contact": nonpad_hit,
+        "support_contact": support_hit,
+        "other_contact": other_hit,
+        "contacts": contacts,
+        "actual_deg": np.rad2deg(actual).tolist(),
+        "target_deg": np.rad2deg(desired).tolist(),
+        "tracking_error_deg": err_deg.tolist(),
+
+        "all_contact_pairs": contact_pairs,
+        "actuator_force": actuator_force.tolist(),
+        "joint_actuator_torque_nm": joint_actuator_torque.tolist(),
+        "joint_constraint_torque_nm": joint_constraint_torque.tolist(),
+        "actuator_force_limited": force_limited,
+        "actuator_force_range": force_ranges,
+        "actuator_force_limit_ratio": force_limit_ratio,
+        "object_quaternion": object_quaternion.tolist(),
+
+    })
+
+# --------------------------------------------------
+# 5. METRICS
+# --------------------------------------------------
+
+errors = np.asarray(tracking_errors)
+
+if len(errors):
+    error_stats = {
+        "mean_abs_deg": np.mean(np.abs(errors), axis=0).tolist(),
+        "p95_abs_deg": np.percentile(
+            np.abs(errors), 95, axis=0
+        ).tolist(),
+        "max_abs_deg": np.max(
+            np.abs(errors), axis=0
+        ).tolist(),
+    }
+else:
+    error_stats = {}
+
+object_end = d.geom_xpos[object_gid].copy()
+
+lift_mm = float(
+    (object_max_z - start_z) * 1000
+)
+
+report = {
+    "stage": "B390.3_pad_only_y_pos2mm",
+    "mujoco_version": mujoco.__version__,
+    "scene": str(SCENE),
+    "scene_hash": scene_hash,
+    "episode": 37,
+    "frames_expected": len(actions),
+    "frames_executed": len(records),
+    "finite": finite,
+    "object_initial_xml": object_initial_xml.tolist(),
+    "object_position_offset_local_mm": [0.0, 2.0, 0.0],
+    "object_start": object_start.tolist(),
+    "object_end": object_end.tolist(),
+    "object_max_z": object_max_z,
+    "object_lift_mm": lift_mm,
+    "pad_contact_frames": pad_frames,
+    "jaw_contact_frames": jaw_contact_frames,
+    "nonpad_jaw_contact_frames": nonpad_jaw_frames,
+    "support_contact_frames": support_contact_frames,
+    "other_contact_frames": other_contact_frames,
+    "max_normal_force_N": max_force,
+    "tracking_error": error_stats,
+    "records": records,
+    "xml_modified": False,
+    "real_robot_connection": False,
+    "torque_enable": False,
+    "ppo_training": False,
+    "active_scale": 0.0,
+    "gripper_latched": bool(gripper_latched),
+    "gripper_latch_step": gripper_latch_step,
+    "gripper_latch_target_rad": gripper_latch_target,
+    "max_relative_slip_mm": float(max_relative_slip_mm),
+    "max_fixed_pad_material_slip_mm": max_fixed_pad_material_slip_mm,
+    "max_moving_pad_material_slip_mm": max_moving_pad_material_slip_mm,
+
+    "post_latch_close_bias_rad": POST_LATCH_CLOSE_BIAS_RAD,
+    "min_pad_force_N": MIN_PAD_FORCE_N,
+    "max_pad_force_ratio": MAX_PAD_FORCE_RATIO,
+    "stable_contact_frames_required": STABLE_CONTACT_FRAMES,
+    "balanced_contact_streak": balanced_contact_streak,
+    "object_displacement_at_latch_mm": object_displacement_at_latch_mm,
+
+}
+
+report["gripper_collision_mode"] = "pad_only"
+
+report["stage"] = "B409.6.4_batch_replay"
+report["physics_config"] = {
+    "timestep": 0.0025,
+    "iterations": 10,
+    "solref": 0.01,
+    "substeps": SUBSTEPS,
+    "active_scale": 0.0,
+}
+
+report["disabled_nonpad_gripper_geoms"] = disabled_gripper_geom_names
+
+report["b611_phase"] = b611_phase
+report["b611_abort_reason"] = b611_abort_reason
+report["b611_phase_counts"] = b611_phase_counts
+report["b611_lift_progress_mm"] = b611_lift_progress * 1000
+report["b611_max_object_rise_mm"] = b611_max_object_rise_mm
+report["b611_guarded_lift_verified"] = bool(
+    b611_phase == "COMPLETE"
+    and b611_abort_reason is None
+    and b611_max_object_rise_mm >= 50.0
+    and max_relative_slip_mm <= B611_MAX_SLIP_MM
+)
+report["b611_mode"] = "GUARDED_CONTACT_LIFT"
+report["b611_source"] = "B409.6.4"
+report["b611_hardware_enabled"] = False
+
+report["b613_contact_model"] = "THREE_SPHERES_PER_JAW"
+report["b613_xml_modified"] = False
+report["b613_control_source"] = "B409.6.12 HOLD_FIXED"
+report["b613_fixed_pad_names"] = [
+    f"fixed_jaw_sph_tip{i}" for i in (1, 2, 3)
+]
+report["b613_moving_pad_names"] = [
+    f"moving_jaw_sph_tip{i}" for i in (1, 2, 3)
+]
+
+report_path = OUT / "B409_6_14_EP37.json"
+report_path.write_text(
+    json.dumps(report, indent=2, ensure_ascii=False),
+    encoding="utf-8",
+)
+
+loaded = json.loads(report_path.read_text(encoding="utf-8"))
+
+assert loaded["frames_executed"] == len(records)
+
+print("\n========== 5. DYNAMIC RESULTS ==========")
+print("FRAMES:", len(records), "/", len(actions))
+print("FINITE:", finite)
+
+print("\nPAD CONTACT FRAMES:")
+print(json.dumps(pad_frames, indent=2))
+
+print("\nJAW CONTACT FRAMES:", jaw_contact_frames)
+print("NONPAD JAW CONTACT:", nonpad_jaw_frames)
+print("SUPPORT CONTACT:", support_contact_frames)
+print("OTHER CONTACT:", other_contact_frames)
+
+print("\nOBJECT START:", object_start.tolist())
+print("OBJECT END:", object_end.tolist())
+print("OBJECT MAX Z:", object_max_z)
+print("OBJECT LIFT MM:", round(lift_mm, 3))
+
+print("\nMAX NORMAL FORCE N:", round(max_force, 4))
+
+print("\nTRACKING ERROR:")
+print(json.dumps(error_stats, indent=2))
+
+print("\n========== FINAL VERDICT ==========")
+print("SCENE_HASH: PASS")
+print("DATA: PASS")
+print("DYNAMIC_REPLAY:", "PASS" if finite and len(records) == len(actions) else "INCOMPLETE")
+print("BOTH_PAD_CONTACT_FRAMES:", pad_frames["both"])
+print("OBJECT_LIFT_MM:", round(lift_mm, 3))
+print("JSON_WRITE_READ: PASS")
+print("XML_MODIFIED: NO")
+print("REAL_ROBOT_CONNECTION: NO")
+print("TORQUE_ENABLE: NO")
+print("PPO_TRAINING: NO")
+print("ACTIVE_SCALE: 0.0")
+print("REPORT:", report_path)
+print("GRIPPER_LATCHED:", gripper_latched)
+print("GRIPPER_LATCH_STEP:", gripper_latch_step)
+print("GRIPPER_LATCH_TARGET_RAD:", gripper_latch_target)
+print("MAX_RELATIVE_SLIP_MM:", round(max_relative_slip_mm, 3))
+print("B389_15_CONTACT_PATCH_SLIP_COMPLETE")

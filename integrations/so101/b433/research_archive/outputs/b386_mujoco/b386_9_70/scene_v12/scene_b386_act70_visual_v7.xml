@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="scene">
+  <include file="so101_b386_act70_v3.xml" />
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0" />
+    <rgba haze="0.15 0.25 0.35 1" />
+    <global azimuth="160" elevation="-20" />
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072" />
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300" />
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2" />
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 3.5" dir="0 0 -1" directional="true" />
+    <geom name="floor" size="0 0 0.05" pos="0 0 0" type="plane" material="groundplane" />
+  <camera name="front_cam" mode="fixed" pos="0.49 -0.24 0.78" fovy="60" quat="0.9400436433292151 0.24365355536241518 0.05987642611354707 0.23101018850141436" /><geom name="b386_table" type="box" pos="0.35 0 0.05" size="0.25 0.25 0.05" rgba="0.55 0.48 0.38 1" contype="1" conaffinity="1" friction="1 0.005 0.0005" /><body name="b386_object" pos="0.32 0.001196857 0.153"><freejoint name="b386_object_freejoint" /><geom name="b386_object_geom" type="box" size="0.030 0.0175 0.0525" mass="0.03" rgba="0.15 0.72 0.20 1" contype="1" conaffinity="1" condim="6" friction="1 0.005 0.0005" /></body><site name="b386_target" type="sphere" pos="0.32 0.15 0.105" size="0.025" rgba="1 0.2 0.2 0.45" /><geom name="b386_visual_bin1_floor" type="box" pos="0.32 0.0 0.103" size="0.095 0.08 0.002" rgba="0.85 0.93 1 0.16" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin1_left" type="box" pos="0.225 0.0 0.158" size="0.003 0.08 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin1_right" type="box" pos="0.41500000000000004 0.0 0.158" size="0.003 0.08 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin1_near" type="box" pos="0.32 -0.08 0.158" size="0.095 0.003 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin1_far" type="box" pos="0.32 0.08 0.158" size="0.095 0.003 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin2_floor" type="box" pos="0.32 0.19 0.103" size="0.095 0.08 0.002" rgba="0.85 0.93 1 0.16" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin2_left" type="box" pos="0.225 0.19 0.158" size="0.003 0.08 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin2_right" type="box" pos="0.41500000000000004 0.19 0.158" size="0.003 0.08 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin2_near" type="box" pos="0.32 0.11 0.158" size="0.095 0.003 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /><geom name="b386_visual_bin2_far" type="box" pos="0.32 0.27 0.158" size="0.095 0.003 0.055" rgba="0.83 0.91 1 0.20" contype="0" conaffinity="0" group="1" /></worldbody>
+</mujoco>
