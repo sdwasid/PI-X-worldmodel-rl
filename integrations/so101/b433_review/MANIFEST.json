@@ -1,0 +1,921 @@
+{
+  "upstream": "sdwasid/PI-X-worldmodel-rl",
+  "dev": "766b04852c275f8c97b99e09a20bba33c691f1ad",
+  "pr11_head_for_dedup": "2c80b7af9da3ed4413d0dbc8228ef31d6151fdf1",
+  "source_snapshot_count": 114,
+  "validation": "AST + compile + conservative static screening only",
+  "source_files": [
+    {
+      "source_path": "research_archive/outputs/b379_mujoco/b379_act_sim_adapter.py",
+      "source_variant": "original",
+      "original_sha256": "1f07a940730a98fae7b938caec048a9986e73c5f3e8baf34f42cb4517c0265d7",
+      "sha256": "1f07a940730a98fae7b938caec048a9986e73c5f3e8baf34f42cb4517c0265d7",
+      "git_blob_sha": "cedd969364c8a45914587d97d2d334852411a86f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b379_mujoco/b379_act_sim_adapter.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b379_mujoco/b379_joint_control_test.py",
+      "source_variant": "original",
+      "original_sha256": "1ad21ab4b32d4808e0aef5b6c1e56e4713fb03e7629379d313b3430d25c24325",
+      "sha256": "1ad21ab4b32d4808e0aef5b6c1e56e4713fb03e7629379d313b3430d25c24325",
+      "git_blob_sha": "acdb3add123424ab923e1fd24e60d330393346cc",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b379_mujoco/b379_joint_control_test.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_8_52_camera_fix.py",
+      "source_variant": "original",
+      "original_sha256": "2c1c1f8a55119f111f4959a67d07c7db4a0e4fd0217144404861a5ed8ab0fe26",
+      "sha256": "2c1c1f8a55119f111f4959a67d07c7db4a0e4fd0217144404861a5ed8ab0fe26",
+      "git_blob_sha": "db6ba9699427c072d69fa1421eedc4f1b37c5d5a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_8_52_camera_fix.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_8_53_extract_real.py",
+      "source_variant": "original",
+      "original_sha256": "ba7688dc1db272ae6a6f2a2c27a60d46cffe72636f844ffa3dc8e639d0571827",
+      "sha256": "ba7688dc1db272ae6a6f2a2c27a60d46cffe72636f844ffa3dc8e639d0571827",
+      "git_blob_sha": "fa64b9d3f4ba1a74e8ef626e96234a0507c3407d",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_8_53_extract_real.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_8_56_build_scene.py",
+      "source_variant": "original",
+      "original_sha256": "b3154b9d170ba1b3d35484b886e293194d8081573d22ee593a2f40d69b5bd0f6",
+      "sha256": "b3154b9d170ba1b3d35484b886e293194d8081573d22ee593a2f40d69b5bd0f6",
+      "git_blob_sha": "8a9fdbe7858286e82c598372f1e5778b000a98ab",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_8_56_build_scene.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_8_94_table_contacts.py",
+      "source_variant": "original",
+      "original_sha256": "c0c6eebe0ad8e5b674628f643eac17b97e31406824f5602f83f7658135729ac0",
+      "sha256": "c0c6eebe0ad8e5b674628f643eac17b97e31406824f5602f83f7658135729ac0",
+      "git_blob_sha": "6d2d9fc38fd1302208058131871032be75223c47",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_8_94_table_contacts.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_8_96/remaining_table_contacts.py",
+      "source_variant": "original",
+      "original_sha256": "8d1b198ff3a03e26eb9518bfcbf8f17cc7f038dadbe100559de3681a43c399bb",
+      "sha256": "8d1b198ff3a03e26eb9518bfcbf8f17cc7f038dadbe100559de3681a43c399bb",
+      "git_blob_sha": "73b759d592b37db7a89fd293840d76b8a9dbf9d2",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_8_96/remaining_table_contacts.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_8_97/jaw_assembly_collision_test.py",
+      "source_variant": "original",
+      "original_sha256": "e78da755252a04eae21c4b590e7439e9147d287c260f3aeb730e06f87ebd98bf",
+      "sha256": "e78da755252a04eae21c4b590e7439e9147d287c260f3aeb730e06f87ebd98bf",
+      "git_blob_sha": "0183dfc05eb9da08aa8d5a00b7774c162c203b0a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_8_97/jaw_assembly_collision_test.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_100/action_converter.py",
+      "source_variant": "original",
+      "original_sha256": "8f47d3c0bf81b58a92f0034d8edb5a21c44c8dd8ab652bf4a95970a60cdf9b2c",
+      "sha256": "8f47d3c0bf81b58a92f0034d8edb5a21c44c8dd8ab652bf4a95970a60cdf9b2c",
+      "git_blob_sha": "9c99426a4e2d59860417fbf398fb2b4c2416714e",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_100/action_converter.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_18/isolated/b386_reward_env.py",
+      "source_variant": "original",
+      "original_sha256": "d6cf942417c098ebf182fcc64c9bfea8b398646d4de9b4cdf636547638b4b09e",
+      "sha256": "d6cf942417c098ebf182fcc64c9bfea8b398646d4de9b4cdf636547638b4b09e",
+      "git_blob_sha": "66e7cd7384630f6ed6b324a9a0ded8812fdb6d56",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_18/isolated/b386_reward_env.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_181_3/reward_v3.py",
+      "source_variant": "original",
+      "original_sha256": "a5a7e899bfbb290bee8431f244d352245a3feb06ef8885f9624536bde91348cf",
+      "sha256": "a5a7e899bfbb290bee8431f244d352245a3feb06ef8885f9624536bde91348cf",
+      "git_blob_sha": "ed34a6951f11dcd259618091ff09a3127c333d2e",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_181_3/reward_v3.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_181_3/test_reward_v3.py",
+      "source_variant": "original",
+      "original_sha256": "3543de51dc4d9f21dfd8cb5a68463cb2463e1ec43a23288b77de8f6767611d08",
+      "sha256": "3543de51dc4d9f21dfd8cb5a68463cb2463e1ec43a23288b77de8f6767611d08",
+      "git_blob_sha": "fa1eaf1879dd1647282bf312b6f0655e0ebc09ec",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_181_3/test_reward_v3.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_181_7_5/static_baseline.py",
+      "source_variant": "original",
+      "original_sha256": "4257fca6f4318feb369508c761fb889f19d49bcaa67acb773752f25184eee086",
+      "sha256": "4257fca6f4318feb369508c761fb889f19d49bcaa67acb773752f25184eee086",
+      "git_blob_sha": "04677077e3a3b5f7a8245efc3f37ec9c595f315b",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_181_7_5/static_baseline.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_181_7_6/target_geometry_audit.py",
+      "source_variant": "original",
+      "original_sha256": "d532cf0495668452794bcfabf510a9c9689b8a02fc709430f8d3d8aed8cb8cb7",
+      "sha256": "d532cf0495668452794bcfabf510a9c9689b8a02fc709430f8d3d8aed8cb8cb7",
+      "git_blob_sha": "75e7a0cadd021f16559ecfc4ac8b69ee38280e0e",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_181_7_6/target_geometry_audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_181_9/reward_v3_safe.py",
+      "source_variant": "original",
+      "original_sha256": "708ebd0ae9ddfb3603e609f5285d185c8886b45fecf1a9787fb1742a6dc3149d",
+      "sha256": "708ebd0ae9ddfb3603e609f5285d185c8886b45fecf1a9787fb1742a6dc3149d",
+      "git_blob_sha": "77383e5b2df798e4566f280e3ceef81b7ca2babe",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_181_9/reward_v3_safe.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_93/reward_v1.py",
+      "source_variant": "original",
+      "original_sha256": "7a6fafb045de77ebbac08cfcd44ff1c38d4e43160309d8b056f66d3fea5f6f0c",
+      "sha256": "7a6fafb045de77ebbac08cfcd44ff1c38d4e43160309d8b056f66d3fea5f6f0c",
+      "git_blob_sha": "2e35eb58f44c8f5c8f32baa9749b00cec88e0522",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_93/reward_v1.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_94/reward_v2.py",
+      "source_variant": "original",
+      "original_sha256": "a033911e2e148199b24c07b08d38fa03854a629a2a7c005a6a16bf389977fdc7",
+      "sha256": "a033911e2e148199b24c07b08d38fa03854a629a2a7c005a6a16bf389977fdc7",
+      "git_blob_sha": "7dadd2633c0fb49b71b3e96a03f92e69864a64f5",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_94/reward_v2.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_95/collision_observer.py",
+      "source_variant": "original",
+      "original_sha256": "e0421b7a321f39715fbf4cfc5ded949bb549a6412cd8d4a7df08ef96a65ecff4",
+      "sha256": "e0421b7a321f39715fbf4cfc5ded949bb549a6412cd8d4a7df08ef96a65ecff4",
+      "git_blob_sha": "5f39d47b45fed944faa53df25703b4001e2dd07c",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_95/collision_observer.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_9_98/six_dim_adapter.py",
+      "source_variant": "original",
+      "original_sha256": "f20cd632b618c54ca92216ac91a0354343b5ad2cb1602a28a9e6a64b88f92761",
+      "sha256": "f20cd632b618c54ca92216ac91a0354343b5ad2cb1602a28a9e6a64b88f92761",
+      "git_blob_sha": "464c211e9e9f70d047d4d7f2499f839a55577321",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_9_98/six_dim_adapter.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_obs2054_smoke.py",
+      "source_variant": "original",
+      "original_sha256": "db46551dd33ecaf2cc9d4d6437562af987b4699faab0f90552abb63bc96f840c",
+      "sha256": "db46551dd33ecaf2cc9d4d6437562af987b4699faab0f90552abb63bc96f840c",
+      "git_blob_sha": "ff0fd9d8900c9aff3c782d0251cf3733c9c00c2f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_obs2054_smoke.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b386_mujoco/b386_reward_env.py",
+      "source_variant": "original",
+      "original_sha256": "5c22e3f5c032c285f3b0831a9314e151f71d79c75cb2db3e02112ee7a4f85b04",
+      "sha256": "5c22e3f5c032c285f3b0831a9314e151f71d79c75cb2db3e02112ee7a4f85b04",
+      "git_blob_sha": "e3e82b929ca0d9abb69e278cf3df3a14fc03f95a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b386_mujoco/b386_reward_env.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b389_mujoco/b390_4_contact_kinematics/B390_4_1_analyze.py",
+      "source_variant": "original",
+      "original_sha256": "6f892c329513734bd0e0c852600c77de9f9c11d08932aaca1f2ca4b8c94015ed",
+      "sha256": "6f892c329513734bd0e0c852600c77de9f9c11d08932aaca1f2ca4b8c94015ed",
+      "git_blob_sha": "cfa3596b2a3f11f33ce8b5613bd6373a55b5df9f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b389_mujoco/b390_4_contact_kinematics/B390_4_1_analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_18_substep_collision_trace/test_b390618_substep_collision_trace.py",
+      "source_variant": "original",
+      "original_sha256": "42f2a0f02d286db267e266e8402d55c4c2d05d5411fcb34d8a85764ca00740a2",
+      "sha256": "42f2a0f02d286db267e266e8402d55c4c2d05d5411fcb34d8a85764ca00740a2",
+      "git_blob_sha": "10a6bf7440b1692ccfd8fdf6c155c873878f09cf",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_18_substep_collision_trace/test_b390618_substep_collision_trace.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_19_12_generalized_pair_jacobian/test_b39061912_acceptance.py",
+      "source_variant": "original",
+      "original_sha256": "6c4e5585f7167d329ab4db6bb933e242e64f483260d338550cc19eb5a17dfa0a",
+      "sha256": "6c4e5585f7167d329ab4db6bb933e242e64f483260d338550cc19eb5a17dfa0a",
+      "git_blob_sha": "2592a41e647440775a7ea22cdb746c8d0c2276d6",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_19_12_generalized_pair_jacobian/test_b39061912_acceptance.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_19_23_full_path_integration/B39061923_rrt_module.py",
+      "source_variant": "original",
+      "original_sha256": "780e4df85a05840132d60d2e9108f43bee6dec7348dbdca2711a088693733a02",
+      "sha256": "780e4df85a05840132d60d2e9108f43bee6dec7348dbdca2711a088693733a02",
+      "git_blob_sha": "14b2c5aadddc44d04b9e994a2e351acb4aee2938",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_19_23_full_path_integration/B39061923_rrt_module.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_19_2_meta_order_and_feasibility_fix/test_b3906192_acceptance.py",
+      "source_variant": "original",
+      "original_sha256": "a600028bafa07912b7f23a8c62627e50e5cf7112c1b00bffbc4740b2b76038ea",
+      "sha256": "a600028bafa07912b7f23a8c62627e50e5cf7112c1b00bffbc4740b2b76038ea",
+      "git_blob_sha": "e52f80448e9c05d6b5b972c575ca76dee3c2638a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_19_2_meta_order_and_feasibility_fix/test_b3906192_acceptance.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_19_3_joint_pose_optimizer/test_b3906193_acceptance.py",
+      "source_variant": "original",
+      "original_sha256": "1689e43803f29a38314688a18bfdb419222092da28a20fd10d1d2e32f5d5e0a7",
+      "sha256": "1689e43803f29a38314688a18bfdb419222092da28a20fd10d1d2e32f5d5e0a7",
+      "git_blob_sha": "5df0e2bcbec6d723b556bb7ecd9189f8aa0ae46f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_19_3_joint_pose_optimizer/test_b3906193_acceptance.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_19_7_camera_aware_approach_repair/test_b3906197_acceptance.py",
+      "source_variant": "original",
+      "original_sha256": "3f32c28c3fe08b9668c13a74b78015de53a8d0aaf43a60b4adf890ce200821de",
+      "sha256": "3f32c28c3fe08b9668c13a74b78015de53a8d0aaf43a60b4adf890ce200821de",
+      "git_blob_sha": "7a0f8251cca0b0f934dce76438a73b105c72ed0d",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_19_7_camera_aware_approach_repair/test_b3906197_acceptance.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_19_8_localized_camera_clearance/test_b3906198_acceptance.py",
+      "source_variant": "original",
+      "original_sha256": "c44ec5033518dd85d558a7f487fa2f21d4155230d74299b735bb8ba9949c48bd",
+      "sha256": "c44ec5033518dd85d558a7f487fa2f21d4155230d74299b735bb8ba9949c48bd",
+      "git_blob_sha": "9cc9bbdbbf042379197efb169da74cb812581cd7",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_19_8_localized_camera_clearance/test_b3906198_acceptance.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_19_9_jacobian_camera_clearance/test_b3906199_acceptance.py",
+      "source_variant": "original",
+      "original_sha256": "11b6ffbb2c925a1754477e8f53c901ee264054a7411acf5d0585279af2a6c748",
+      "sha256": "11b6ffbb2c925a1754477e8f53c901ee264054a7411acf5d0585279af2a6c748",
+      "git_blob_sha": "0ff25212e7ebaa7813e79ef81433921aa771281a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_19_9_jacobian_camera_clearance/test_b3906199_acceptance.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b390_mujoco/b390_5_3_6_29_multi_waypoint_repair/B3906294/b3906294_rrt_connect.py",
+      "source_variant": "original",
+      "original_sha256": "c33dec2f85a2afa9693d3e1729f953e4903ebb8e0dd640f16fdb6c337a7f496a",
+      "sha256": "c33dec2f85a2afa9693d3e1729f953e4903ebb8e0dd640f16fdb6c337a7f496a",
+      "git_blob_sha": "e8230786c3cd2f3f54d4381322b100802e330bbe",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b390_mujoco/b390_5_3_6_29_multi_waypoint_repair/B3906294/b3906294_rrt_connect.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b392_mujoco/b392_29_geometry/run.py",
+      "source_variant": "original",
+      "original_sha256": "df41c3d7c63c1dabfc4ea9b20a31f400ea96aa8db6f38080b69804002e90ea52",
+      "sha256": "df41c3d7c63c1dabfc4ea9b20a31f400ea96aa8db6f38080b69804002e90ea52",
+      "git_blob_sha": "f76979c9f6070ded83d218bb7e905f7aa8a88ae3",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b392_mujoco/b392_29_geometry/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b392_mujoco/b392_30_contact_search/run.py",
+      "source_variant": "original",
+      "original_sha256": "a165d744a7c36dd948d1f3209876e307ca29502a811552cef28da01d69209abf",
+      "sha256": "a165d744a7c36dd948d1f3209876e307ca29502a811552cef28da01d69209abf",
+      "git_blob_sha": "138a0088fe3fe26f826911d1c2564dbc824983e0",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b392_mujoco/b392_30_contact_search/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b392_mujoco/b392_31_fixed_contact/run.py",
+      "source_variant": "original",
+      "original_sha256": "4e97ad37b85ad642f4286fcf237d79e197d95a861ac2c6bd96803a70d056b00a",
+      "sha256": "4e97ad37b85ad642f4286fcf237d79e197d95a861ac2c6bd96803a70d056b00a",
+      "git_blob_sha": "005e078353549be7f54d048c66a1594130ae93f3",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b392_mujoco/b392_31_fixed_contact/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b394_mujoco/b394_2_rl_env/mujoco_residual_env.py",
+      "source_variant": "original",
+      "original_sha256": "eb2a75645e86df507325d674f9903829fcc45f6511f111900b1a88d906c2197b",
+      "sha256": "eb2a75645e86df507325d674f9903829fcc45f6511f111900b1a88d906c2197b",
+      "git_blob_sha": "b80a892ef73d94262b77c085ff001699344928d9",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b394_mujoco/b394_2_rl_env/mujoco_residual_env.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b394_mujoco/b394_3_reward_validation/reward_v2.py",
+      "source_variant": "original",
+      "original_sha256": "d6b9de9673d3be05a536953b123c4fc608753fe90528da29e9fb5127990a4cd1",
+      "sha256": "d6b9de9673d3be05a536953b123c4fc608753fe90528da29e9fb5127990a4cd1",
+      "git_blob_sha": "3e8d9c84ec9e638dd936a8f4e05a09fc72f9995d",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b394_mujoco/b394_3_reward_validation/reward_v2.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b394_mujoco/b394_4_ppo_training/reward_v3_wrapper.py",
+      "source_variant": "original",
+      "original_sha256": "064b5e75e8ab8e4e265ba20d13ca7b3f7a694421abfa12940169b721d9520f77",
+      "sha256": "064b5e75e8ab8e4e265ba20d13ca7b3f7a694421abfa12940169b721d9520f77",
+      "git_blob_sha": "c9311948ca9b35c04571d47acec1892095497d28",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b394_mujoco/b394_4_ppo_training/reward_v3_wrapper.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b395_mujoco/b395_2_random_reset/randomized_env.py",
+      "source_variant": "original",
+      "original_sha256": "cf6a53895f361d9712c50182b6bc00af4b195161e14fc429c24fc8a16118161c",
+      "sha256": "cf6a53895f361d9712c50182b6bc00af4b195161e14fc429c24fc8a16118161c",
+      "git_blob_sha": "c99b6a42ef1ff8f01ec66be58c84327b144d6da6",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b395_mujoco/b395_2_random_reset/randomized_env.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_10_evaluation/evaluate.py",
+      "source_variant": "original",
+      "original_sha256": "8e8367050463fc72dece73545f57c0c08c9540eac3fed92d5796bbfc6fe4fed6",
+      "sha256": "8e8367050463fc72dece73545f57c0c08c9540eac3fed92d5796bbfc6fe4fed6",
+      "git_blob_sha": "47194939be16530c070579b2312f947ea3fe9a81",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_10_evaluation/evaluate.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_12_failure_analysis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "e985490ab13c8438edc64a8ad485f318e3114d6f44d55dd57edcb0a3507baa80",
+      "sha256": "e985490ab13c8438edc64a8ad485f318e3114d6f44d55dd57edcb0a3507baa80",
+      "git_blob_sha": "9a7c0227f39b5b8b8b0756aa6ca99d62a40fde0f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_12_failure_analysis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_13_reward_analysis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "8741eef287077c11565af5e62acae74e569f802bc2c1f929e095a8172b018cd6",
+      "sha256": "8741eef287077c11565af5e62acae74e569f802bc2c1f929e095a8172b018cd6",
+      "git_blob_sha": "8463ee8d4a25711ffc8f66307520632f05baf576",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_13_reward_analysis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_14_trajectory/diagnose.py",
+      "source_variant": "original",
+      "original_sha256": "059865d8e388578b45c58f327641a7febd5b454396bcc5f789415a2e75b8ea0e",
+      "sha256": "059865d8e388578b45c58f327641a7febd5b454396bcc5f789415a2e75b8ea0e",
+      "git_blob_sha": "d7ac0e45ee2ef43f82b3b8ffd38f3d8c9ea615b3",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_14_trajectory/diagnose.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_15_frame_audit/audit.py",
+      "source_variant": "original",
+      "original_sha256": "331bc8c6bb7fd67230ad3e9a3e45fe1a331b8c3e4ec1f00344c48c188452eeed",
+      "sha256": "331bc8c6bb7fd67230ad3e9a3e45fe1a331b8c3e4ec1f00344c48c188452eeed",
+      "git_blob_sha": "7bec6f2af72ff3c9b1adeeb866b99a3c26e6f866",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_15_frame_audit/audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_17_hold_diagnosis/diagnose.py",
+      "source_variant": "original",
+      "original_sha256": "1d94b64caacb7c7a3fc7f387fc20e3d14d069fc59088a51870ff6d06b13fe89d",
+      "sha256": "1d94b64caacb7c7a3fc7f387fc20e3d14d069fc59088a51870ff6d06b13fe89d",
+      "git_blob_sha": "d28981cbdebebc84adcecccbcb1956afa2bf0b10",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_17_hold_diagnosis/diagnose.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_18_drift_analysis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "f52d435aa5f5fb899cde47c9d2240a101d693ed2794dcfe315e34b9ffd3e9891",
+      "sha256": "f52d435aa5f5fb899cde47c9d2240a101d693ed2794dcfe315e34b9ffd3e9891",
+      "git_blob_sha": "de20598c7503fb35211d6e8ce71cf97402e570a8",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_18_drift_analysis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_19_action_audit/audit.py",
+      "source_variant": "original",
+      "original_sha256": "780df19d135c177e29923bd006461c0f60226ec4f2203e5630f61541e8851a09",
+      "sha256": "780df19d135c177e29923bd006461c0f60226ec4f2203e5630f61541e8851a09",
+      "git_blob_sha": "66b06d8e63784c596c09ac7991fbe68401a4b046",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_19_action_audit/audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_20_action_diagnosis/diagnose.py",
+      "source_variant": "original",
+      "original_sha256": "d6681345a5204708cc6f2b28133463fef67c373725b7fe1f9d89bf38e4fa0228",
+      "sha256": "d6681345a5204708cc6f2b28133463fef67c373725b7fe1f9d89bf38e4fa0228",
+      "git_blob_sha": "23fbe7b2db2377167c8bb48480bda4c968f18705",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_20_action_diagnosis/diagnose.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_21_direction_analysis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "2f4106d458c3b22839ff46ceedc50348d4e1a6163f03692c4b100fe4722be047",
+      "sha256": "2f4106d458c3b22839ff46ceedc50348d4e1a6163f03692c4b100fe4722be047",
+      "git_blob_sha": "5437ede5a2f7b1d4b3d0779764d10cf30552ac7c",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_21_direction_analysis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_22_dim3_ablation/run.py",
+      "source_variant": "original",
+      "original_sha256": "06319611ceb02aaffce1b8eb46fc37f21e08ac1331302d4b6147075ef92928a1",
+      "sha256": "06319611ceb02aaffce1b8eb46fc37f21e08ac1331302d4b6147075ef92928a1",
+      "git_blob_sha": "bb6de3ea0904400677f876fc9e95630e0323a5bb",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_22_dim3_ablation/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_23_hold_ablation/run.py",
+      "source_variant": "original",
+      "original_sha256": "a526d46097e4a217e2d23cbe51e2d7122f7055a5853c1601f9c26695156f640f",
+      "sha256": "a526d46097e4a217e2d23cbe51e2d7122f7055a5853c1601f9c26695156f640f",
+      "git_blob_sha": "776418c2719c81a0bf785501185ecba8533a2f8f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_23_hold_ablation/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_24_sensitivity/run.py",
+      "source_variant": "original",
+      "original_sha256": "999c996f518f0180360d52e97af1dcc63eb02af1ba236ae86b087a58ed2a18ab",
+      "sha256": "999c996f518f0180360d52e97af1dcc63eb02af1ba236ae86b087a58ed2a18ab",
+      "git_blob_sha": "38c779ef623536eb743834e6d40045c0c5c34313",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_24_sensitivity/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_25_dim1_failure/run.py",
+      "source_variant": "original",
+      "original_sha256": "5f8c2f69d08a4f27f91db1fc8ddce80faf7727b8cfab4098228a8f201660d1fc",
+      "sha256": "5f8c2f69d08a4f27f91db1fc8ddce80faf7727b8cfab4098228a8f201660d1fc",
+      "git_blob_sha": "96536c562c2def9d3ae90bbfbea2d7a4c58d302b",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_25_dim1_failure/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_26_coupling/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "2ecf1e3656cda9abd0cf30d442c50e15f12469af5cf8c3d27a758d9ee041e7ca",
+      "sha256": "2ecf1e3656cda9abd0cf30d442c50e15f12469af5cf8c3d27a758d9ee041e7ca",
+      "git_blob_sha": "a0857af1c2a520524c062340f7509af777461b13",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_26_coupling/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_27_pose_decomposition/run.py",
+      "source_variant": "original",
+      "original_sha256": "9fe0697ee3e3b0cc47f768e290c0f2cc3911970cc257b07a15e1dc57589806ce",
+      "sha256": "9fe0697ee3e3b0cc47f768e290c0f2cc3911970cc257b07a15e1dc57589806ce",
+      "git_blob_sha": "50f7e74f57fdf68fcd9f7248104bca2cda313fea",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_27_pose_decomposition/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_28_rotation_decomposition/run.py",
+      "source_variant": "original",
+      "original_sha256": "c00f681ce2ac5fac4d6559b52e330301148acbe3cddfdd9db279eb74879e5053",
+      "sha256": "c00f681ce2ac5fac4d6559b52e330301148acbe3cddfdd9db279eb74879e5053",
+      "git_blob_sha": "3a0baf15b5a17846027677ed3006c02fb887d0b1",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_28_rotation_decomposition/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_29_contact_audit/audit.py",
+      "source_variant": "original",
+      "original_sha256": "ea9e5deacb5cf3135340f11139648a61706d875ce57860657fd5622c9d5d8b0a",
+      "sha256": "ea9e5deacb5cf3135340f11139648a61706d875ce57860657fd5622c9d5d8b0a",
+      "git_blob_sha": "0cea7afe65f9bf858a10b0308d0ae5a4dae5d13a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_29_contact_audit/audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_30_contact_force/run.py",
+      "source_variant": "original",
+      "original_sha256": "5cc366985e5e8cd1c5b673e42d0da0980d6c4cdcc2b1162eb4d1242196626c51",
+      "sha256": "5cc366985e5e8cd1c5b673e42d0da0980d6c4cdcc2b1162eb4d1242196626c51",
+      "git_blob_sha": "b6554e104b3aaf30280f67fbae523f37b9a2d5e6",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_30_contact_force/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_31_contact_direction/run.py",
+      "source_variant": "original",
+      "original_sha256": "e97886a592971f7b778781d30bed5cfba75836e108a4bdff4c166e98c97cd6aa",
+      "sha256": "e97886a592971f7b778781d30bed5cfba75836e108a4bdff4c166e98c97cd6aa",
+      "git_blob_sha": "52dd170a225cc64129ae87d34894bbe4922f8f99",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_31_contact_direction/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_32_contact_analysis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "9e8fdcf7060f18177a174199c644fca5e1a4af0331536032c83af946d6e04650",
+      "sha256": "9e8fdcf7060f18177a174199c644fca5e1a4af0331536032c83af946d6e04650",
+      "git_blob_sha": "c87e889a0c6a2727b2f67a863fa0d41f9bded49c",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_32_contact_analysis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_33_object_rotation/run.py",
+      "source_variant": "original",
+      "original_sha256": "1088e93191e3f7adca9d4465ad362caa17cb5c9889b42060fdf8eb85cba56509",
+      "sha256": "1088e93191e3f7adca9d4465ad362caa17cb5c9889b42060fdf8eb85cba56509",
+      "git_blob_sha": "88ebf9a7e02cd59a7895514a4e9741c77115e53f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_33_object_rotation/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_34_hold_scale/run.py",
+      "source_variant": "original",
+      "original_sha256": "babc42a6a6119052db76c734c7d477f8d9055b945e2cdf8efdb2a81c5c4a9c2a",
+      "sha256": "babc42a6a6119052db76c734c7d477f8d9055b945e2cdf8efdb2a81c5c4a9c2a",
+      "git_blob_sha": "e1ba640176318d94b4ad6a1c09734804d8dadafe",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_34_hold_scale/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_35_feedback/run.py",
+      "source_variant": "original",
+      "original_sha256": "43c92614ac16311c3e6fd767c5d20d5b856ecbcd0039f07dba3c8d57e658bc93",
+      "sha256": "43c92614ac16311c3e6fd767c5d20d5b856ecbcd0039f07dba3c8d57e658bc93",
+      "git_blob_sha": "907abef24f533e7d478fb724c861797de2abf617",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_35_feedback/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_36_action_response/run.py",
+      "source_variant": "original",
+      "original_sha256": "c2d29f49ebf1d32c38428b36613b68cab5fa88cf702b3486002040918a4aefa7",
+      "sha256": "c2d29f49ebf1d32c38428b36613b68cab5fa88cf702b3486002040918a4aefa7",
+      "git_blob_sha": "0464aa6f1ac8f7337105a9f992092f182e0ec5c9",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_36_action_response/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_37_jacobian_feedback/run.py",
+      "source_variant": "original",
+      "original_sha256": "aedbd59bc2a252edc3e7ecc4312bffd41e220d7d5b43a84beb246b6bc3f9d0c3",
+      "sha256": "aedbd59bc2a252edc3e7ecc4312bffd41e220d7d5b43a84beb246b6bc3f9d0c3",
+      "git_blob_sha": "eb67cbabaace1159bb8b0d47d9c9597787d94929",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_37_jacobian_feedback/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_38_feedback_audit/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "5efd45725b6486955c9b934cbda74b926776e165e3880832682f5d439d75f047",
+      "sha256": "5efd45725b6486955c9b934cbda74b926776e165e3880832682f5d439d75f047",
+      "git_blob_sha": "a0ea82690b963167a76d1fc6d836455348f0425f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_38_feedback_audit/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_39_bounded_allocation/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "22449191a4da5ee178bcddf928cc1a4e411c46c445c072641fcaa185955239df",
+      "sha256": "22449191a4da5ee178bcddf928cc1a4e411c46c445c072641fcaa185955239df",
+      "git_blob_sha": "f37822da9bd1d308b13e86b5d0e93ff85df0d1ce",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_39_bounded_allocation/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_40_bounded_feedback/run.py",
+      "source_variant": "original",
+      "original_sha256": "9fbc59ba4af913fe49015d733ba0e80b475c586204686b3e751cbb758b7bf3f8",
+      "sha256": "9fbc59ba4af913fe49015d733ba0e80b475c586204686b3e751cbb758b7bf3f8",
+      "git_blob_sha": "82dbc8a15673457bcf9d54894bde17d1233dde01",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_40_bounded_feedback/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_42_hold_ab/run.py",
+      "source_variant": "original",
+      "original_sha256": "02c0c5d772d5860c75f45f040f34f3bedc69ea8b6188111b1f5943746bbcc771",
+      "sha256": "02c0c5d772d5860c75f45f040f34f3bedc69ea8b6188111b1f5943746bbcc771",
+      "git_blob_sha": "ce46a972bf34d96e51379fdc429f35210c15e4ce",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_42_hold_ab/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_43_control_decomposition/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "f50273c6b1b0149edfe31ad72a10eae8eaf0d1b95ecb3367a8af543f178a658f",
+      "sha256": "f50273c6b1b0149edfe31ad72a10eae8eaf0d1b95ecb3367a8af543f178a658f",
+      "git_blob_sha": "53a859be51a8086394c27ec7cea138c27d68073d",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_43_control_decomposition/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_44_joint_ablation/run.py",
+      "source_variant": "original",
+      "original_sha256": "ea66c3f4467d047ddbd698c8c0f0c387614e35bffa08e5961e2e98c12b42237e",
+      "sha256": "ea66c3f4467d047ddbd698c8c0f0c387614e35bffa08e5961e2e98c12b42237e",
+      "git_blob_sha": "c7299b1d8d700a92fa40dbb93d6de8ee99762aff",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_44_joint_ablation/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_46_contact_dynamics/run.py",
+      "source_variant": "original",
+      "original_sha256": "7e7550b0d2c9757f6f6c28b3cfc5a36da8f95e19d368e6d92361db349e03b630",
+      "sha256": "7e7550b0d2c9757f6f6c28b3cfc5a36da8f95e19d368e6d92361db349e03b630",
+      "git_blob_sha": "57abc3ccffbc64290e5bf4479f53514b58e02931",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_46_contact_dynamics/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_47_slip_analysis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "46ef282bb3181ce07e97633612805309e88ccfc3966b4063d4d4718fc029a65d",
+      "sha256": "46ef282bb3181ce07e97633612805309e88ccfc3966b4063d4d4718fc029a65d",
+      "git_blob_sha": "770dcf3049b63826d281271e31dba8a5d5c6ab33",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_47_slip_analysis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_48_friction_audit/audit.py",
+      "source_variant": "original",
+      "original_sha256": "601bfe453cfa6ae92176a3a6ae75c20cb454d4623f843a32d7eae827b1479acc",
+      "sha256": "601bfe453cfa6ae92176a3a6ae75c20cb454d4623f843a32d7eae827b1479acc",
+      "git_blob_sha": "3dff7834c7b85fd756fc4754bcb351c676c2953b",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_48_friction_audit/audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_49_contact_velocity/run.py",
+      "source_variant": "original",
+      "original_sha256": "c1b06290ba652d125b42cb42bedeef87e56974c44de65ad485a7069a406d8300",
+      "sha256": "c1b06290ba652d125b42cb42bedeef87e56974c44de65ad485a7069a406d8300",
+      "git_blob_sha": "c560f41a4454cf468cbc74a95b935a16fda608a5",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_49_contact_velocity/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_51_rigid_motion/run.py",
+      "source_variant": "original",
+      "original_sha256": "0e03879594499c8925cb6a0ef48c5caaa83722779c97cfa0d960800504c4e803",
+      "sha256": "0e03879594499c8925cb6a0ef48c5caaa83722779c97cfa0d960800504c4e803",
+      "git_blob_sha": "7493fc983feca756492b153d3f97036e27f41637",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_51_rigid_motion/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_52_motion_analysis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "3b747aa170b71ddba963668e8fae14d1a972cd26fab889b3097025a45e08437e",
+      "sha256": "3b747aa170b71ddba963668e8fae14d1a972cd26fab889b3097025a45e08437e",
+      "git_blob_sha": "8565716356e8a78277bc661ab91602870ff9749f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_52_motion_analysis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_53_screw_axis/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "f03937cfb563367b9b7bd7983a74aa216ff3ad6580b1a70c03e7498558e9437d",
+      "sha256": "f03937cfb563367b9b7bd7983a74aa216ff3ad6580b1a70c03e7498558e9437d",
+      "git_blob_sha": "93152ccaff2c92d462b818344744239e487f278a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_53_screw_axis/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_54_rotation_counterfactual/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "b8b295107d233a4bb597ea7ffce1fef2273183dc3ab793f491da441e579866a0",
+      "sha256": "b8b295107d233a4bb597ea7ffce1fef2273183dc3ab793f491da441e579866a0",
+      "git_blob_sha": "8805f27401fb900d21daf4ac82d994c56d757033",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_54_rotation_counterfactual/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_55_dual_metric/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "4e488edd6bc1231636d8d979f27134a5ff360b3ba21cc0f2da264108c08007b6",
+      "sha256": "4e488edd6bc1231636d8d979f27134a5ff360b3ba21cc0f2da264108c08007b6",
+      "git_blob_sha": "09cd54a4bd9da0038b5d029850adde15122f56a2",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_55_dual_metric/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_58_micro_correction/run.py",
+      "source_variant": "original",
+      "original_sha256": "9bdcd35b723f358074f8bab6200a969d0c7fbb8c5591ceea44939c1b878ca670",
+      "sha256": "9bdcd35b723f358074f8bab6200a969d0c7fbb8c5591ceea44939c1b878ca670",
+      "git_blob_sha": "0053ab19d654f2e6c657ccfea0164beccae49ac9",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_58_micro_correction/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_59_sensitivity/run.py",
+      "source_variant": "original",
+      "original_sha256": "51d89423601551976c800122d2330f58082fa196016dff3689654643dcf00dc4",
+      "sha256": "51d89423601551976c800122d2330f58082fa196016dff3689654643dcf00dc4",
+      "git_blob_sha": "26dfdf51db888bcb7fa87bc3a5d3681bcfc1445e",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_59_sensitivity/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_60_dim5_refinement/run.py",
+      "source_variant": "original",
+      "original_sha256": "56dc66f8bf67df0a7b7b2d62b4caae597ee860b7587bebbaaeddfd41a2e0e0a9",
+      "sha256": "56dc66f8bf67df0a7b7b2d62b4caae597ee860b7587bebbaaeddfd41a2e0e0a9",
+      "git_blob_sha": "8479342ab659392b6d69d39c58a39b2d08cecf9d",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_60_dim5_refinement/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_61_dim5_boundary/run.py",
+      "source_variant": "original",
+      "original_sha256": "a83b9e3e86d492aacd48e4ebb1b41e1266dada73461cb1c6e4d95b20b44a38dc",
+      "sha256": "a83b9e3e86d492aacd48e4ebb1b41e1266dada73461cb1c6e4d95b20b44a38dc",
+      "git_blob_sha": "a511a0c637010e713a07e145a746fe473e02ff85",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_61_dim5_boundary/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_62_actuator_mapping/aperture_audit.py",
+      "source_variant": "original",
+      "original_sha256": "c9f4fd023b8149b0a49de990dd4ba009a9fa0ffed9b5ab24e20b91fa7e6854ea",
+      "sha256": "c9f4fd023b8149b0a49de990dd4ba009a9fa0ffed9b5ab24e20b91fa7e6854ea",
+      "git_blob_sha": "369af4b4d6c41d0022a55b85d9fb94a23ccb6604",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_62_actuator_mapping/aperture_audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_62_actuator_mapping/audit.py",
+      "source_variant": "original",
+      "original_sha256": "c017b2b1f8462dbff4929c1fffb760f53870c71a9ef0bc8a6f134b7a343ec04b",
+      "sha256": "c017b2b1f8462dbff4929c1fffb760f53870c71a9ef0bc8a6f134b7a343ec04b",
+      "git_blob_sha": "ebfdc7265e72817a350a856cd68089fd96196590",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_62_actuator_mapping/audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_62_actuator_mapping/geometry_audit.py",
+      "source_variant": "original",
+      "original_sha256": "a6083a50186920ebb3fa2109ba436f1e6dfc1394374c596e86fea5813e96db09",
+      "sha256": "a6083a50186920ebb3fa2109ba436f1e6dfc1394374c596e86fea5813e96db09",
+      "git_blob_sha": "56f77186287f6ef212c90c862ecbf3005b3e43b3",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_62_actuator_mapping/geometry_audit.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_62_contact_force/run.py",
+      "source_variant": "original",
+      "original_sha256": "3b09b51c68239ed23e48507cf4f315977afc3d02d864262fe5f4e7275cb1dd19",
+      "sha256": "3b09b51c68239ed23e48507cf4f315977afc3d02d864262fe5f4e7275cb1dd19",
+      "git_blob_sha": "9f8fc0ff824702207189ba49b8ae1176ea979c01",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_62_contact_force/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_63_generalization/run.py",
+      "source_variant": "original",
+      "original_sha256": "30a64e4911d8b9b27c738d0af12cb5ea3971674853f419b103de3d0b388c9b3b",
+      "sha256": "30a64e4911d8b9b27c738d0af12cb5ea3971674853f419b103de3d0b388c9b3b",
+      "git_blob_sha": "4783416e7f5e8f259a1e55af3177ae88360c31dc",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_63_generalization/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_63_multiseed/run.py",
+      "source_variant": "original",
+      "original_sha256": "577481d5d2709ebb2a18483846859a7e23bd8e83026cb411db2ee4a711cbefc7",
+      "sha256": "577481d5d2709ebb2a18483846859a7e23bd8e83026cb411db2ee4a711cbefc7",
+      "git_blob_sha": "dcc12df737ca823c99183ab3da5a7ab4cf506820",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_63_multiseed/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_64_xy_generalization/run.py",
+      "source_variant": "original",
+      "original_sha256": "bdfddd34e587edbd872332494473171a2dc1c037df3a294fc8d930460e4a121e",
+      "sha256": "bdfddd34e587edbd872332494473171a2dc1c037df3a294fc8d930460e4a121e",
+      "git_blob_sha": "ea0129de7bd8f4d9fb3d4fac5e59ab13d2e47dd4",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_64_xy_generalization/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_66_boundary_scan/run.py",
+      "source_variant": "original",
+      "original_sha256": "119a657e960487e361dfa5b1b9744b2806cb7e8b0d78c9df505e44490ef0e352",
+      "sha256": "119a657e960487e361dfa5b1b9744b2806cb7e8b0d78c9df505e44490ef0e352",
+      "git_blob_sha": "dbe3fba0a020e06294f49b7ea74b1520fa1c09aa",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_66_boundary_scan/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_67_failure_diagnosis/run.py",
+      "source_variant": "original",
+      "original_sha256": "b2c65f23d509f5abfc45684dc84ea145b927792809afefcb44583ae595d15839",
+      "sha256": "b2c65f23d509f5abfc45684dc84ea145b927792809afefcb44583ae595d15839",
+      "git_blob_sha": "e1a28100bd7830ea02eb6d40e04bb5388ac1ecef",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_67_failure_diagnosis/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b396_mujoco/b396_7_training_preflight/mixed_training_env.py",
+      "source_variant": "original",
+      "original_sha256": "fcdb8429c0f031524c6cafefbb96ec2da33a7e384695896d7137c4a494478032",
+      "sha256": "fcdb8429c0f031524c6cafefbb96ec2da33a7e384695896d7137c4a494478032",
+      "git_blob_sha": "48285300135384ec58d3d79a1033fede89bc9f63",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b396_mujoco/b396_7_training_preflight/mixed_training_env.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/B407_43_3_5_58/b407_58_kinematic_check.py",
+      "source_variant": "original",
+      "original_sha256": "5790f0d091ed0166f1fc0d905ec99697051b053464cc9e17c2a0025eaf675338",
+      "sha256": "5790f0d091ed0166f1fc0d905ec99697051b053464cc9e17c2a0025eaf675338",
+      "git_blob_sha": "ed9e02daba566f1a93f0314f434e9455bd0c8dd9",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/B407_43_3_5_58/b407_58_kinematic_check.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_46/b407_12_46_analysis.py",
+      "source_variant": "original",
+      "original_sha256": "cf176e4297c55e7d49ce2ddc6bf0e2cc469de395fb8559fdc94c8a4a5023addd",
+      "sha256": "cf176e4297c55e7d49ce2ddc6bf0e2cc469de395fb8559fdc94c8a4a5023addd",
+      "git_blob_sha": "8f0fc12133b845631944658b7a3e736b863fbf1a",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_46/b407_12_46_analysis.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_50/b407_12_50_label.py",
+      "source_variant": "original",
+      "original_sha256": "375fab04c255ec8be529d162d85fee3337db120c06e96fe751d3023200b7312d",
+      "sha256": "375fab04c255ec8be529d162d85fee3337db120c06e96fe751d3023200b7312d",
+      "git_blob_sha": "ff6083903dee0d0466573055529d7e71b338de82",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_50/b407_12_50_label.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_50/b407_12_50_label_web.py",
+      "source_variant": "original",
+      "original_sha256": "ea8dd3709208f411590c03f2b32cb892271c6e3994a492ed8bf0ae669b00e18d",
+      "sha256": "ea8dd3709208f411590c03f2b32cb892271c6e3994a492ed8bf0ae669b00e18d",
+      "git_blob_sha": "381f9d23a83f85946c4d4c2d4ceea7a78c0167c1",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_50/b407_12_50_label_web.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_53/b407_12_53_3.py",
+      "source_variant": "original",
+      "original_sha256": "46fbef0a2eb7cfc357f3e953751503ccc0e6d336c310cf15bde0ee2b7edcedc5",
+      "sha256": "46fbef0a2eb7cfc357f3e953751503ccc0e6d336c310cf15bde0ee2b7edcedc5",
+      "git_blob_sha": "4788fe4b6ba3eb6ac95abdca1e7fea781b001a67",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_53/b407_12_53_3.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_17/inspect_sources.py",
+      "source_variant": "original",
+      "original_sha256": "f28019eb2f0c23a263c35c770a48a358387e5f9df344b9ad684fe7bc3983aaf1",
+      "sha256": "f28019eb2f0c23a263c35c770a48a358387e5f9df344b9ad684fe7bc3983aaf1",
+      "git_blob_sha": "b7c327a8d985d9c091cd6086bf50530e6ad04089",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_17/inspect_sources.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_30/temporal_alignment.py",
+      "source_variant": "original",
+      "original_sha256": "1d24d92bf44bcb0236ea9204068b4895785364032f9c396626210f92f2fd2fae",
+      "sha256": "1d24d92bf44bcb0236ea9204068b4895785364032f9c396626210f92f2fd2fae",
+      "git_blob_sha": "020d8ad7a1266a1bc07b1b4db19166b7b37d67dd",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_30/temporal_alignment.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_31/action_error_decomposition.py",
+      "source_variant": "original",
+      "original_sha256": "4ec875b14842c826ea2e4378d9e0db514485f457ed3cb8cd5af0c99c8dbf21c1",
+      "sha256": "4ec875b14842c826ea2e4378d9e0db514485f457ed3cb8cd5af0c99c8dbf21c1",
+      "git_blob_sha": "5c6bd2360f7c4f9f71ecb4d4c6f65db86d2806ec",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_31/action_error_decomposition.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_31/cross_episode_calibration.py",
+      "source_variant": "original",
+      "original_sha256": "955e0885f05bdfa5f651fc745d78859fb9228decf376c6d819f91b143eb955f3",
+      "sha256": "955e0885f05bdfa5f651fc745d78859fb9228decf376c6d819f91b143eb955f3",
+      "git_blob_sha": "0b43372cf2e63ef183508f270eb56a4fe92d2392",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b407_mujoco/b407_12/b407_12_53_7_18_31/cross_episode_calibration.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B409_6/B409_6_16/diagnose.py",
+      "source_variant": "original",
+      "original_sha256": "1b42fc209f22297db1ba2fd0dd634d2d0343f0e8c6358b54d3edf0614870cb1f",
+      "sha256": "1b42fc209f22297db1ba2fd0dd634d2d0343f0e8c6358b54d3edf0614870cb1f",
+      "git_blob_sha": "52317a9ffa69238ee51a1b62a843f3b660ad28b8",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B409_6/B409_6_16/diagnose.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B409_6/B409_6_18/analyze.py",
+      "source_variant": "original",
+      "original_sha256": "a0e475d2b814588d5cf800f75463e7105d99571da95de3f61595386fa125dee6",
+      "sha256": "a0e475d2b814588d5cf800f75463e7105d99571da95de3f61595386fa125dee6",
+      "git_blob_sha": "6b906b1ed9a2bfeefbb0e3a685c3f43edaabb4e9",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B409_6/B409_6_18/analyze.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B410_11/run.py",
+      "source_variant": "original",
+      "original_sha256": "45ab592e4d79ede9194c54ace07aad0db553c4a8d72ffd90cd9355ccd01c72d2",
+      "sha256": "45ab592e4d79ede9194c54ace07aad0db553c4a8d72ffd90cd9355ccd01c72d2",
+      "git_blob_sha": "4738c99a7f17246e9678eaae1bd2e4a494a316e5",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B410_11/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B410_13/run.py",
+      "source_variant": "original",
+      "original_sha256": "0fd4d2094c16e84eacee0e083a63b69087d22f0e23b77aab04b117a76935f9be",
+      "sha256": "0fd4d2094c16e84eacee0e083a63b69087d22f0e23b77aab04b117a76935f9be",
+      "git_blob_sha": "bf5021f469b90d5316ffac1b38c6ce2b1defa4ec",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B410_13/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B410_14/run.py",
+      "source_variant": "original",
+      "original_sha256": "f3347432d2eb1a680e5bc0677a7b6985730c48d67b0211118fb007c44d825d59",
+      "sha256": "f3347432d2eb1a680e5bc0677a7b6985730c48d67b0211118fb007c44d825d59",
+      "git_blob_sha": "4a6057ae0972fb4386b68983f971db28ce45d960",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B410_14/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B410_15/run.py",
+      "source_variant": "original",
+      "original_sha256": "a0eb4c7d5647c3b4c38dd4b026f571d8876a424c35a1f94051531e069b33cbf6",
+      "sha256": "a0eb4c7d5647c3b4c38dd4b026f571d8876a424c35a1f94051531e069b33cbf6",
+      "git_blob_sha": "46d73e496dc58a77a72123784130c486c4c4b1f9",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B410_15/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B410_16/run.py",
+      "source_variant": "original",
+      "original_sha256": "c2da7f7e31e9646da812d3eb51bd03dd83df8f2370a829aeb5b3ee9b3473b5cb",
+      "sha256": "c2da7f7e31e9646da812d3eb51bd03dd83df8f2370a829aeb5b3ee9b3473b5cb",
+      "git_blob_sha": "33aa00209005b5e46537d0be253cb1ead9cbbb32",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B410_16/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B410_17/run.py",
+      "source_variant": "original",
+      "original_sha256": "0d20a0de8d92b5fdc98237d179b478b78d46fc427c05f8385c0beab51596f314",
+      "sha256": "0d20a0de8d92b5fdc98237d179b478b78d46fc427c05f8385c0beab51596f314",
+      "git_blob_sha": "82ca8b0661fa74a745a2a330abada1e7a66ef5f5",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B410_17/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B415_06/run.py",
+      "source_variant": "original",
+      "original_sha256": "c5d7d7eaf2fbc6d30efbb75687fc1f4b32ba1f278208f797cb6db346f7a96b33",
+      "sha256": "c5d7d7eaf2fbc6d30efbb75687fc1f4b32ba1f278208f797cb6db346f7a96b33",
+      "git_blob_sha": "681e167115752e7fb789a70cd81c1c25b1b52560",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B415_06/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B416/run.py",
+      "source_variant": "original",
+      "original_sha256": "d1f71741ccfe442f387e60c9658406ff3799d4a7b4da45c9de942ab5b7b6af3f",
+      "sha256": "d1f71741ccfe442f387e60c9658406ff3799d4a7b4da45c9de942ab5b7b6af3f",
+      "git_blob_sha": "d0069f173a23bba5d8d82d6589cf402976ceea05",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B416/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B417_02/run.py",
+      "source_variant": "original",
+      "original_sha256": "bacc363bf6f7d556abd8b3b5ecfa00e54f338544134d302863d578b837a324fc",
+      "sha256": "bacc363bf6f7d556abd8b3b5ecfa00e54f338544134d302863d578b837a324fc",
+      "git_blob_sha": "f81ce51453cbe4eb860b5b4fa66279bc3ad9c96f",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B417_02/run.py"
+    },
+    {
+      "source_path": "research_archive/outputs/b409_mujoco/B421_05_2/placement_extracted.py",
+      "source_variant": "original",
+      "original_sha256": "779cb1b753649735ef7fa3254889471bb05e28c77722534ad9a00b56abf8527d",
+      "sha256": "779cb1b753649735ef7fa3254889471bb05e28c77722534ad9a00b56abf8527d",
+      "git_blob_sha": "a566ed5121f4a7ca9b4d55107fbe8ae84388f637",
+      "target": "integrations/so101/b433_review/source/research_archive/outputs/b409_mujoco/B421_05_2/placement_extracted.py"
+    }
+  ]
+}
