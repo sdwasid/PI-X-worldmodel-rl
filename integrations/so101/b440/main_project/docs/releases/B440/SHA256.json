@@ -1,0 +1,10 @@
+{
+  "docs/releases/B440/README.md": "7a41ccdfff02c73adf8b0d31584ce64a0a56c299a59c55c8659fa0927623d817",
+  "research/b436/pi05_mujoco_adapter.py": "6075ac4bab0eb3dd4904a3e90e3fee6ef4c36ee063cbae2991d6b54e7e1025ee",
+  "research/b436/pi05_mujoco_adapter_r8.py": "e030f018a98532cac577f0730b5b13ebdc88f0e360b6538f552796d4088cefed",
+  "src/so101_residual/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "src/so101_residual/first_enable_gate.py": "e2ef56d316c23f25e595e05ac2d635c4315da6ce6d65964dc189fb01ab93f1f0",
+  "src/so101_residual/residual_control.py": "79cb0c75ea060a62600586e5d8535d352ad3b9492670b194b66e06a32394b5eb",
+  "tests/test_b15_review_integration.py": "66f3376722cb38298732a7e2592c554ba9463f54d7413c95078dd6e53e375a88",
+  "tests/test_first_enable_gate.py": "50e755fe0795fb918cebcc3a5d73ed10654fd918b041a33ceb4ddde54a72396b"
+}
